@@ -3730,9 +3730,9 @@ def _buscar_duplicatas_unificada(conta: str, periodo: str, filtro: str, campo_da
 # a duplicata em questao esta fora desse padrao, provavelmente foi
 # classificada errado. Isso e so um indicio estatistico (moda por
 # fornecedor), nao uma certeza - precisa de revisao humana.
-AUDITORIA_MIN_DUPLICATAS = 10
+AUDITORIA_MIN_DUPLICATAS = 3
 AUDITORIA_LIMIAR_DOMINANCIA_PCT = 51
-AUDITORIA_DATA_INICIO_HISTORICO = '2024-01-01'
+AUDITORIA_DATA_INICIO_HISTORICO = '2025-01-01'
 
 
 def _criar_tabela_auditoria_validado():
