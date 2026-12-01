@@ -183,9 +183,9 @@ def _total_ajustes(conta: str) -> float:
 # timeout. Meses fechados nao mudam: o total por representante/mes fica em
 # fcp_balanco_repr_vend2 e so o mes novo e calculado.
 # So pedidos da empresa 001 (fabrica). Representantes que nao entram: 32098 e os
-# internos/e-commerce/a propria Liebe (10000001, 31237, 57402, 325247, 332594, 33584).
+# internos/e-commerce/a propria Liebe (10000001, 31237, 57402, 325247, 332594, 33584, 275983).
 EMPRESA_PEDIDOS_REPR = 1
-REPRESENTANTES_EXCLUIDOS = (32098, 10000001, 31237, 57402, 325247, 332594, 33584)
+REPRESENTANTES_EXCLUIDOS = (32098, 10000001, 31237, 57402, 325247, 332594, 33584, 275983)
 _lock_repr = threading.Lock()
 
 

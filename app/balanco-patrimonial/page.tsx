@@ -306,6 +306,11 @@ function TabelaBalanco({ antesDesconto, titulo, plano, valores, mostrarPercentua
                                     <div className="flex items-center gap-2">
                                       <span className={`inline-block mr-0 rounded-full bg-[#c5949d] align-middle ${d.sub ? 'w-1 h-1' : 'w-1.5 h-1.5'}`} />
                                       <span>{d.nome}</span>
+                                      {antesDesconto?.[d.codigo] != null && (
+                                        <span className="ml-auto pr-4 text-xs font-normal text-[#4b5563]" title="Valor do estoque fora de linha antes do desconto de status (Leve Defeito / Oportunidade: 50%; MP: 50% ou 80%)">
+                                          Valor original: <b className="font-semibold text-[#1d1d1d]">{formatarValor(antesDesconto[d.codigo])}</b>
+                                        </span>
+                                      )}
                                       {onDetalhar && SUBDETALHAVEIS.has(d.codigo) && (
                                         <button
                                           type="button"
@@ -322,11 +327,6 @@ function TabelaBalanco({ antesDesconto, titulo, plano, valores, mostrarPercentua
                                 </td>
                                 <td className={`px-4 py-2.5 text-right whitespace-nowrap bg-[#fcfcfd] group-hover:bg-[#faf3f5] border-b border-[#eef0f2] ${corValor(vd)}`}>
                                   {formatarValor(vd)}
-                                  {antesDesconto?.[d.codigo] != null && (
-                                    <span className="block text-[11px] leading-tight font-normal text-[#4b5563]" title="Valor do estoque fora de linha antes do desconto de status (Leve Defeito / Oportunidade: 50%; MP: 50% ou 80%)">
-                                      antes do desconto: {formatarValor(antesDesconto[d.codigo])}
-                                    </span>
-                                  )}
                                 </td>
                                 {mostrarPercentual && (
                                   <td className="px-4 py-2.5 text-right whitespace-nowrap text-[#4b5563] bg-[#fcfcfd] group-hover:bg-[#faf3f5] border-b border-[#eef0f2]">
