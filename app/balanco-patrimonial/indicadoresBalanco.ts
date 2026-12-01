@@ -63,6 +63,7 @@ export function calcularIndicadoresBalanco(e: EntradaIndicadoresBalanco): Indica
   const liqSeca = passivoCirculante > 0 ? (ativoCirculante - estoques) / passivoCirculante : null;
   const liqCorrente = passivoCirculante > 0 ? ativoCirculante / passivoCirculante : null;
   const roe = dre && patrimonioLiquido !== 0 ? (dre.lucroLiquido12m / patrimonioLiquido) * 100 : null;
+  const roa = dre && totalAtivos > 0 ? (dre.lucroLiquido12m / totalAtivos) * 100 : null;
   const ebitdaValido = !!dre && dre.ebitda12m > 0;
   const dividaEbitda = ebitdaValido ? dividaLiquida / dre!.ebitda12m : null;
   const alavancagemAjustada = ebitdaValido ? dividaAjustadaLiquida / dre!.ebitda12m : null;
@@ -133,6 +134,17 @@ export function calcularIndicadoresBalanco(e: EntradaIndicadoresBalanco): Indica
         { t: '(−) Passivo total', v: formatarValor(Math.abs(totalPassivo)) },
         { t: 'Patrimônio líquido', v: formatarValor(patrimonioLiquido) },
         { t: 'Lucro 12m ÷ PL', v: roe === null ? '-' : `${fmtIndice(roe)}%`, forte: true },
+      ],
+      status: 'neutro',
+    },
+    {
+      id: 'roa', titulo: 'ROA', valor: roa === null ? (dre ? '-' : 'Carregando...') : `${fmtIndice(roa)}%`,
+      meta: 'Lucro 12 meses ÷ total dos ativos',
+      detalhe: dre ? `Lucro 12m (${mesAno(dre.inicio)} a ${mesAno(dre.fim)}): ${formatarValor(dre.lucroLiquido12m)}` : 'Lucro líquido da DRE consolidada',
+      memoria: [
+        { t: `Lucro líquido 12m${dre ? ` (${mesAno(dre.inicio)} a ${mesAno(dre.fim)})` : ''}`, v: dre ? formatarValor(dre.lucroLiquido12m) : '...' },
+        { t: 'Ativos totais', v: formatarValor(totalAtivos) },
+        { t: 'Lucro 12m ÷ Ativos', v: roa === null ? '-' : `${fmtIndice(roa)}%`, forte: true },
       ],
       status: 'neutro',
     },

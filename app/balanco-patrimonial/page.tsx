@@ -535,8 +535,8 @@ function ModalDetalhePassivo({ conta, empresas, mes, onFechar }: { conta: ContaB
   );
 }
 
-function CardTotal({ rotulo, valor, nota, tom, icone: Icone }: {
-  rotulo: string; valor: number; nota: string; tom: keyof typeof TEMAS; icone: LucideIcon;
+function CardTotal({ rotulo, valor, nota, tom, icone: Icone, percentual }: {
+  rotulo: string; valor: number; nota: string; tom: keyof typeof TEMAS; icone: LucideIcon; percentual?: string;
 }) {
   const tema = TEMAS[tom];
   return (
@@ -551,6 +551,7 @@ function CardTotal({ rotulo, valor, nota, tom, icone: Icone }: {
       <div className={`mt-3 break-words text-[clamp(1.25rem,2vw,1.875rem)] font-bold leading-tight tracking-tight tabular-nums ${valor < 0 ? 'text-[#a34455]' : tema.texto}`}>
         {formatarValor(valor)}
       </div>
+      {percentual && <div className={`mt-1 text-sm font-semibold tabular-nums ${tema.texto}`}>{percentual}</div>}
       <div className="mt-3 text-[10px] font-medium leading-relaxed tracking-wide text-[#6b7280]">{nota}</div>
     </div>
   );
@@ -892,6 +893,7 @@ export default function BalancoPatrimonialPage() {
   const liqSeca = passivoCirculante > 0 ? (ativoCirculante - estoques) / passivoCirculante : null;
   const liqCorrente = passivoCirculante > 0 ? ativoCirculante / passivoCirculante : null;
   const roe = indicadoresDre && patrimonioLiquido !== 0 ? (indicadoresDre.lucroLiquido12m / patrimonioLiquido) * 100 : null;
+  const roa = indicadoresDre && totalAtivos > 0 ? (indicadoresDre.lucroLiquido12m / totalAtivos) * 100 : null;
   const ebitdaValido = !!indicadoresDre && indicadoresDre.ebitda12m > 0;
   const dividaEbitda = ebitdaValido ? dividaLiquida / indicadoresDre!.ebitda12m : null;
   const alavancagemAjustada = ebitdaValido ? dividaAjustadaLiquida / indicadoresDre!.ebitda12m : null;
@@ -1063,10 +1065,10 @@ export default function BalancoPatrimonialPage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <CardTotal rotulo="Total dos Ativos" valor={totalAtivos} tom="ativo" icone={ArrowDownLeft} nota="Bens e direitos da empresa" />
             <CardTotal rotulo="Total do Passivo" valor={totalPassivo} tom="passivo" icone={ArrowUpRight} nota="Obrigações de curto e longo prazo" />
-            <CardTotal rotulo="Ativos − Passivo" valor={totalAtivos - Math.abs(totalPassivo)} tom="patrimonio" icone={Scale} nota="Ativo total menos o valor absoluto do passivo" />
+            <CardTotal rotulo="Patrimônio líquido" valor={totalAtivos - Math.abs(totalPassivo)} tom="patrimonio" icone={Scale} percentual={totalAtivos > 0 ? `${(((totalAtivos - Math.abs(totalPassivo)) / totalAtivos) * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% do total dos ativos` : undefined} nota="Ativo total menos o valor absoluto do passivo" />
           </div>
           <div className="flex items-center gap-2 text-xs font-bold tracking-[.08em] text-[#6e4b59]"><Target aria-hidden="true" className="h-4 w-4" />Indicadores financeiros</div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-7 gap-3">
             <CardIndicador
               rotulo="Liquidez imediata"
               icone={Wallet}
@@ -1119,6 +1121,19 @@ export default function BalancoPatrimonialPage() {
                 { t: '(−) Passivo total', v: formatarValor(Math.abs(totalPassivo)) },
                 { t: 'Patrimônio líquido', v: formatarValor(patrimonioLiquido) },
                 { t: 'Lucro 12m ÷ PL', v: roe === null ? '-' : `${fmtIndice(roe)}%`, forte: true },
+              ]}
+              status="neutro"
+            />
+            <CardIndicador
+              rotulo="ROA"
+              icone={TrendingUp}
+              valor={roa === null ? (indicadoresDre ? '-' : 'Carregando...') : `${fmtIndice(roa)}%`}
+              meta="lucro 12 meses ÷ total dos ativos"
+              detalhe={indicadoresDre ? `Lucro 12m (${mesAno(indicadoresDre.inicio)} a ${mesAno(indicadoresDre.fim)}): ${formatarValor(indicadoresDre.lucroLiquido12m)}` : 'Lucro líquido da DRE consolidada'}
+              memoria={[
+                { t: `Lucro líquido 12m${indicadoresDre ? ` (${mesAno(indicadoresDre.inicio)} a ${mesAno(indicadoresDre.fim)})` : ''}`, v: indicadoresDre ? formatarValor(indicadoresDre.lucroLiquido12m) : '...' },
+                { t: 'Ativos totais', v: formatarValor(totalAtivos) },
+                { t: 'Lucro 12m ÷ Ativos', v: roa === null ? '-' : `${fmtIndice(roa)}%`, forte: true },
               ]}
               status="neutro"
             />
