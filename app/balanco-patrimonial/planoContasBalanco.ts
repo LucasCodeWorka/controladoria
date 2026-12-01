@@ -89,6 +89,7 @@ export const PLANO_PASSIVO: ContaBalanco[] = [
         detalhes: [
           { codigo: 'PC.4.1', nome: 'SALÁRIOS E ENCARGOS' },
           { codigo: 'PC.4.2', nome: 'RESCISÃO DE FUNCIONÁRIOS' },
+          { codigo: 'PC.4.3', nome: 'RESCISÃO DE REPRESENTANTES' },
         ],
       },
       { codigo: 'PC.5', nome: '7 - TRIBUTOS A RECOLHER', nivel: 2 },

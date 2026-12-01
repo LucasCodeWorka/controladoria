@@ -174,6 +174,92 @@ def _total_ajustes(conta: str) -> float:
     return float(r[0]["v"] or 0)
 
 
+# ── Rescisao de representantes (PC.4.3) ────────────────────────────────────
+# Representante com venda > 0 no ULTIMO MES FECHADO: soma o vl_solicitado dos
+# pedidos (vr_ped_pedidoc2, tp_situacao <> 6, sem o representante 32098) dos
+# ULTIMOS 12 MESES FECHADOS e provisiona 1/12 desse total. O vl_solicitado do
+# pedido e a soma do vl_solicitado dos itens, entao agregamos direto dos itens
+# (vr_ped_pedidoi) - a view de pedidos chama uma funcao por pedido e estoura o
+# timeout. Meses fechados nao mudam: o total por representante/mes fica em
+# fcp_balanco_repr_vendas e so o mes novo e calculado.
+REPRESENTANTE_EXCLUIDO = 32098
+_lock_repr = threading.Lock()
+
+
+def _criar_tabela_repr():
+    execute_insert("""
+        CREATE TABLE IF NOT EXISTS fcp_balanco_repr_vendas (
+            mes DATE NOT NULL, cd_representant BIGINT NOT NULL, valor NUMERIC(16, 2) NOT NULL,
+            PRIMARY KEY (mes, cd_representant)
+        )""", ())
+    execute_insert("CREATE TABLE IF NOT EXISTS fcp_balanco_repr_meses (mes DATE PRIMARY KEY, dt_calculado TIMESTAMPTZ NOT NULL DEFAULT NOW())", ())
+
+
+def _meses_fechados_repr() -> list:
+    """Os 12 meses fechados (primeiro dia), do mais antigo ao ultimo fechado."""
+    hoje = date.today()
+    a, m = hoje.year, hoje.month
+    out = []
+    for k in range(12, 0, -1):
+        aa, mm = _somar_meses(a, m, -k)
+        out.append(date(aa, mm, 1))
+    return out
+
+
+def _garantir_vendas_representantes() -> list:
+    _criar_tabela_repr()
+    meses = _meses_fechados_repr()
+    feitos = {r["mes"] for r in (execute_query("SELECT mes FROM fcp_balanco_repr_meses WHERE mes >= %s", (meses[0],)) or [])}
+    faltam = [m for m in meses if m not in feitos]
+    if faltam:
+        with _lock_repr:
+            feitos = {r["mes"] for r in (execute_query("SELECT mes FROM fcp_balanco_repr_meses WHERE mes >= %s", (meses[0],)) or [])}
+            for m in [m for m in meses if m not in feitos]:
+                ini = m
+                fim = date(*_somar_meses(m.year, m.month, 1), 1)
+                rows = execute_query("""
+                    SELECT c.cd_representant, SUM(i.vl_solicitado) AS v
+                    FROM ped_pedidoc c
+                    JOIN vr_ped_pedidoi i ON i.cd_empresa = c.cd_empresa AND i.cd_pedido = c.cd_pedido
+                    WHERE c.dt_pedido >= %s AND c.dt_pedido < %s AND c.tp_situacao <> 6
+                      AND c.cd_representant IS NOT NULL AND c.cd_representant <> %s
+                    GROUP BY 1""", (ini, fim, REPRESENTANTE_EXCLUIDO)) or []
+                execute_insert("DELETE FROM fcp_balanco_repr_vendas WHERE mes = %s", (m,))
+                if rows:
+                    execute_insert("INSERT INTO fcp_balanco_repr_vendas (mes, cd_representant, valor) VALUES " + ",".join(["(%s,%s,%s)"] * len(rows)),
+                                   tuple(x for r in rows for x in (m, r["cd_representant"], round(float(r["v"] or 0), 2))))
+                execute_insert("INSERT INTO fcp_balanco_repr_meses (mes) VALUES (%s) ON CONFLICT (mes) DO UPDATE SET dt_calculado = NOW()", (m,))
+                print(f"[BALANCO] Vendas por representante de {m:%Y-%m} calculadas ({len(rows)} representantes)")
+    return meses
+
+
+def _rescisao_representantes() -> list:
+    """[{cd, nome, vendasUltimoMes, vendas12m, valor}] - valor = vendas 12 meses / 12."""
+    meses = _garantir_vendas_representantes()
+    rows = execute_query("""
+        SELECT v.cd_representant, COALESCE(MAX(r.nm_representant), '') AS nome,
+               SUM(v.valor) FILTER (WHERE v.mes = %s) AS ult_mes, SUM(v.valor) AS v12
+        FROM fcp_balanco_repr_vendas v
+        LEFT JOIN vr_pes_representant r ON r.cd_representant = v.cd_representant
+        WHERE v.mes >= %s AND v.mes <= %s
+        GROUP BY v.cd_representant
+        HAVING COALESCE(SUM(v.valor) FILTER (WHERE v.mes = %s), 0) > 0
+        ORDER BY SUM(v.valor) DESC""", (meses[-1], meses[0], meses[-1], meses[-1])) or []
+    return [{"cd": r["cd_representant"], "nome": (r["nome"] or "").strip(), "vendasUltimoMes": float(r["ult_mes"] or 0),
+             "vendas12m": float(r["v12"] or 0), "valor": round(float(r["v12"] or 0) / 12, 2)} for r in rows]
+
+
+async def loop_vendas_representantes() -> None:
+    """Deixa os meses fechados calculados em background (a consulta e lenta)."""
+    await asyncio.sleep(90)
+    while True:
+        try:
+            await asyncio.to_thread(_garantir_vendas_representantes)
+        except Exception as e:
+            print(f"[BALANCO] Erro ao calcular vendas por representante: {e}")
+        await asyncio.sleep(6 * 3600)
+
+
 def _janela_proximo_mes(mes_referencia: str) -> tuple:
     """(primeiro, ultimo dia) do mes seguinte ao de referencia (YYYY-MM)."""
     ano, mes = (int(p) for p in mes_referencia.split("-"))
@@ -1168,13 +1254,14 @@ def _calcular_balanco(
             # So a LIEBE (empresa 1) tem funcionarios: com filtro de empresas
             # sem ela, salarios e rescisoes ficam zerados.
             if empresas and CD_EMPRESA_CACHE_FABRICA not in _parse_empresas(empresas):
-                return {"PC.4": 0.0, "PC.4.1": 0.0, "PC.4.2": 0.0}
+                return {"PC.4": 0.0, "PC.4.1": 0.0, "PC.4.2": 0.0, "PC.4.3": 0.0}
             rows = execute_query(
                 "SELECT competencia, custo_total FROM fato_custo_mensal ORDER BY competencia DESC LIMIT 1", ()
             ) or []
             salarios = float(rows[0]["custo_total"] or 0) if rows else 0.0
             extras = 0.0 if semRescisaoFolha else _total_ajustes("PC.4")
-            return {"PC.4": -(salarios + extras), "PC.4.1": -salarios, "PC.4.2": -extras}
+            repr_total = sum(r["valor"] for r in _rescisao_representantes())
+            return {"PC.4": -(salarios + extras + repr_total), "PC.4.1": -salarios, "PC.4.2": -extras, "PC.4.3": -repr_total}
 
         with ThreadPoolExecutor(max_workers=6) as pool:
             f_opcionais = {
@@ -1255,7 +1342,7 @@ _DETALHE_PASSIVO = {
 
 
 @router.get("/api/balanco-patrimonial/detalhe-lancamentos")
-def get_detalhe_lancamentos(conta: str = Query(..., description="PC.1.2 (rescisoes de aluguel) ou PC.4.2 (rescisao de funcionarios)"),
+def get_detalhe_lancamentos(conta: str = Query(..., description="PC.1.2 (rescisoes de aluguel), PC.4.2 (rescisao de funcionarios) ou PC.4.3 (rescisao de representantes)"),
                             empresas: Optional[str] = Query(None),
                             mesReferencia: Optional[str] = Query(None)):
     """Itens calculados/lancados a mao que compoem uma abertura do Passivo."""
@@ -1271,6 +1358,13 @@ def get_detalhe_lancamentos(conta: str = Query(..., description="PC.1.2 (resciso
                     return "Provento" if float(r["valor"]) >= 0 else "Desconto"
                 return "Lancamento manual"
             itens = [{"descricao": r["descricao"], "informacao": _info(r), "valor": float(r["valor"])} for r in rows]
+        elif conta == "PC.4.3":
+            if empresas and CD_EMPRESA_CACHE_FABRICA not in _parse_empresas(empresas):
+                itens = []
+            else:
+                itens = [{"descricao": f"{r['cd']} - {r['nome'] or 'Representante'}",
+                          "informacao": f"Vendas dos 12 meses fechados {r['vendas12m']:,.2f} ÷ 12 (último mês fechado: {r['vendasUltimoMes']:,.2f})".replace(",", "X").replace(".", ",").replace("X", "."),
+                          "valor": r["valor"]} for r in _rescisao_representantes()]
         else:
             raise HTTPException(status_code=400, detail="Abertura sem detalhamento")
         return {"conta": conta, "itens": itens}

@@ -203,7 +203,7 @@ export default function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
       )}
 
       <aside
-        className={`fixed top-0 left-0 h-full bg-brand-dark text-white z-30 transition-all duration-300 ${
+        className={`fixed top-0 left-0 h-full flex flex-col bg-brand-dark text-white z-30 transition-all duration-300 ${
           isOpen ? 'w-64' : 'w-20'
         }`}
       >
@@ -246,7 +246,7 @@ export default function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
           </div>
         )}
 
-        <nav className="flex-1 p-4">
+        <nav className="flex-1 min-h-0 overflow-y-auto p-4">
           <ul className="space-y-2">
             {menuItems.map((item) => {
               const Icon = item.icon;

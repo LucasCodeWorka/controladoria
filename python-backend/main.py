@@ -87,6 +87,7 @@ async def startup_event():
     # Cache do estoque PA das lojas (balanco patrimonial) - valorizar o estoque
     # leva dezenas de segundos, entao fica pronto antes da tela pedir.
     asyncio.create_task(balanco_patrimonial.loop_cache_estoque_lojas())
+    asyncio.create_task(balanco_patrimonial.loop_vendas_representantes())
     # Meses fechados da Quebra de Pedidos (cada mes leva dezenas de segundos) -
     # calcula em background pra tela abrir o grafico na hora.
     asyncio.create_task(_aquecer_quebra_pedidos())

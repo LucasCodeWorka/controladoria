@@ -351,7 +351,7 @@ function TabelaBalanco({ antesDesconto, titulo, plano, valores, mostrarPercentua
 // Contas do Passivo que tem detalhe (fornecedor x despesa x mes) no backend.
 // Aberturas (detalhes) que tambem abrem detalhamento: PC.1.1 = titulos da linha 1 (sem rescisoes,
 // mesmo detalhe da PC.1); PC.1.2 = rescisoes de aluguel e PC.4.2 = rescisao de funcionarios.
-const SUBDETALHAVEIS = new Set(['PC.1.1', 'PC.1.2', 'PC.4.2']);
+const SUBDETALHAVEIS = new Set(['PC.1.1', 'PC.1.2', 'PC.4.2', 'PC.4.3']);
 const CONTAS_DETALHAVEIS = new Set(['PC.1', 'PC.2', 'PC.3', 'PNC.8', 'PC.ETR', 'PNC.ETR', 'PC.IMV', 'PNC.IMV', 'PC.5', 'PC.6', 'PNC.10']);
 
 type LinhaDetalhe = { cdFornecedor: number | null; fornecedor: string; cdDespesa: string; despesa: string; mes: string; valor: number; qtd: number };
@@ -713,16 +713,6 @@ export default function BalancoPatrimonialPage() {
     }, 400);
     return () => clearTimeout(timer);
   }, [mesReferencia, empresasSelecionadas, ordenacao, empresasDisponiveis, semRescisaoFolha, semRescisaoShopping]);
-
-  // Filtro salvo restaurado: consulta sozinha ao abrir a tela (o balanco vem do
-  // cache em banco, entao e rapido) - so uma vez e so se havia filtro salvo.
-  const consultaAutomaticaFeita = useRef(false);
-  useEffect(() => {
-    if (consultaAutomaticaFeita.current || !salvoAtivo || empresasDisponiveis.length === 0 || empresasSelecionadas.size === 0) return;
-    consultaAutomaticaFeita.current = true;
-    consultar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [salvoAtivo, empresasDisponiveis, empresasSelecionadas]);
 
   function limparFiltros() {
     apagarCookie(CHAVE_FILTROS);
@@ -1187,7 +1177,7 @@ export default function BalancoPatrimonialPage() {
           </div>
         </>
       )}
-      {contaDetalhe && (contaDetalhe.codigo === 'PC.1.2' || contaDetalhe.codigo === 'PC.4.2' ? (
+      {contaDetalhe && (contaDetalhe.codigo === 'PC.1.2' || contaDetalhe.codigo === 'PC.4.2' || contaDetalhe.codigo === 'PC.4.3' ? (
         <ModalDetalheLancamentos conta={contaDetalhe} empresas={empresasConsultadas} mes={mesConsultado} onFechar={() => setContaDetalhe(null)} />
       ) : (
         <ModalDetalhePassivo conta={contaDetalhe.codigo === 'PC.1.1' ? { ...contaDetalhe, codigo: 'PC.1' } : contaDetalhe} empresas={empresasConsultadas} mes={mesConsultado} onFechar={() => setContaDetalhe(null)} />
