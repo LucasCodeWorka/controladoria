@@ -639,6 +639,7 @@ export default function BalancoPatrimonialPage() {
   const [salvoAtivo, setSalvoAtivo] = useState(false);
   const [semRescisaoFolha, setSemRescisaoFolha] = useState(false);
   const [semRescisaoShopping, setSemRescisaoShopping] = useState(false);
+  const [semComissaoRepresentantes, setSemComissaoRepresentantes] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [dadosDe, setDadosDe] = useState<string | null>(null); // quando o balanco consultado foi calculado (cache)
   const [empresasConsultadas, setEmpresasConsultadas] = useState('');
@@ -656,8 +657,9 @@ export default function BalancoPatrimonialPage() {
     const v = { ...valoresPassivoBase };
     if (semRescisaoFolha) { v['PC.4'] = (v['PC.4'] ?? 0) - (v['PC.4.2'] ?? 0); v['PC.4.2'] = 0; }
     if (semRescisaoShopping) { v['PC.1'] = (v['PC.1'] ?? 0) - (v['PC.1.2'] ?? 0); v['PC.1.2'] = 0; }
+    if (semComissaoRepresentantes) { v['PC.4'] = (v['PC.4'] ?? 0) - (v['PC.4.3'] ?? 0); v['PC.4.3'] = 0; }
     return v;
-  }, [valoresPassivoBase, semRescisaoFolha, semRescisaoShopping]);
+  }, [valoresPassivoBase, semRescisaoFolha, semRescisaoShopping, semComissaoRepresentantes]);
   const [antesDesconto, setAntesDesconto] = useState<Record<string, number>>({});
   const [bens, setBens] = useState<{ codigo: string; linha: string; nome: string; valor: number }[]>([]);
   const [carregando, setCarregando] = useState(false);
@@ -680,8 +682,8 @@ export default function BalancoPatrimonialPage() {
         // Cookie (padrao LIEBE) primeiro; cai no localStorage antigo pra quem
         // ja tinha filtro salvo antes da mudanca.
         const salvo =
-          carregarFiltroCookie<{ mesReferencia: string; empresas: number[]; ordenacao: Ordenacao; semRescisaoFolha?: boolean; semRescisaoShopping?: boolean }>(CHAVE_FILTROS) ||
-          carregarFiltro<{ mesReferencia: string; empresas: number[]; ordenacao: Ordenacao; semRescisaoFolha?: boolean; semRescisaoShopping?: boolean }>(CHAVE_FILTROS);
+          carregarFiltroCookie<{ mesReferencia: string; empresas: number[]; ordenacao: Ordenacao; semRescisaoFolha?: boolean; semRescisaoShopping?: boolean; semComissaoRepresentantes?: boolean }>(CHAVE_FILTROS) ||
+          carregarFiltro<{ mesReferencia: string; empresas: number[]; ordenacao: Ordenacao; semRescisaoFolha?: boolean; semRescisaoShopping?: boolean; semComissaoRepresentantes?: boolean }>(CHAVE_FILTROS);
         const validas = new Set(lista.map((e) => e.cdEmpresa));
         let mes = mesReferencia;
         let empresas = new Set(lista.map((e) => e.cdEmpresa));
@@ -697,6 +699,7 @@ export default function BalancoPatrimonialPage() {
           if (salvo.ordenacao && ['conta', 'valor', 'pct'].includes(salvo.ordenacao.campo)) setOrdenacao(salvo.ordenacao);
           if (salvo.semRescisaoFolha) setSemRescisaoFolha(true);
           if (salvo.semRescisaoShopping) setSemRescisaoShopping(true);
+          if (salvo.semComissaoRepresentantes) setSemComissaoRepresentantes(true);
           setSalvoAtivo(true);
         }
         setMesReferencia(mes);
@@ -709,10 +712,10 @@ export default function BalancoPatrimonialPage() {
   useEffect(() => {
     if (empresasDisponiveis.length === 0) return;
     const timer = setTimeout(() => {
-      salvarFiltroCookie(CHAVE_FILTROS, { mesReferencia, empresas: Array.from(empresasSelecionadas), ordenacao, semRescisaoFolha, semRescisaoShopping });
+      salvarFiltroCookie(CHAVE_FILTROS, { mesReferencia, empresas: Array.from(empresasSelecionadas), ordenacao, semRescisaoFolha, semRescisaoShopping, semComissaoRepresentantes });
     }, 400);
     return () => clearTimeout(timer);
-  }, [mesReferencia, empresasSelecionadas, ordenacao, empresasDisponiveis, semRescisaoFolha, semRescisaoShopping]);
+  }, [mesReferencia, empresasSelecionadas, ordenacao, empresasDisponiveis, semRescisaoFolha, semRescisaoShopping, semComissaoRepresentantes]);
 
   function limparFiltros() {
     apagarCookie(CHAVE_FILTROS);
@@ -722,6 +725,7 @@ export default function BalancoPatrimonialPage() {
     setOrdenacao(null);
     setSemRescisaoFolha(false);
     setSemRescisaoShopping(false);
+    setSemComissaoRepresentantes(false);
     setSalvoAtivo(false);
   }
 
@@ -989,6 +993,14 @@ export default function BalancoPatrimonialPage() {
               onChange={(e) => setSemRescisaoShopping(e.target.checked)}
             />
             Sem rescisões de shopping
+          </label>
+          <label className="flex items-center gap-2 text-sm text-[#1d1d1d] cursor-pointer" title="Tira a rescisão de representantes (PC.4.3) do cálculo">
+            <input
+              type="checkbox"
+              checked={semComissaoRepresentantes}
+              onChange={(e) => setSemComissaoRepresentantes(e.target.checked)}
+            />
+            Sem rescisões de representantes
           </label>
 
           <button

@@ -181,18 +181,21 @@ def _total_ajustes(conta: str) -> float:
 # pedido e a soma do vl_solicitado dos itens, entao agregamos direto dos itens
 # (vr_ped_pedidoi) - a view de pedidos chama uma funcao por pedido e estoura o
 # timeout. Meses fechados nao mudam: o total por representante/mes fica em
-# fcp_balanco_repr_vendas e so o mes novo e calculado.
-REPRESENTANTE_EXCLUIDO = 32098
+# fcp_balanco_repr_vend2 e so o mes novo e calculado.
+# So pedidos da empresa 001 (fabrica). Representantes que nao entram: 32098 e os
+# internos/e-commerce/a propria Liebe (10000001, 31237, 57402, 325247, 332594, 33584).
+EMPRESA_PEDIDOS_REPR = 1
+REPRESENTANTES_EXCLUIDOS = (32098, 10000001, 31237, 57402, 325247, 332594, 33584)
 _lock_repr = threading.Lock()
 
 
 def _criar_tabela_repr():
     execute_insert("""
-        CREATE TABLE IF NOT EXISTS fcp_balanco_repr_vendas (
+        CREATE TABLE IF NOT EXISTS fcp_balanco_repr_vend2 (
             mes DATE NOT NULL, cd_representant BIGINT NOT NULL, valor NUMERIC(16, 2) NOT NULL,
             PRIMARY KEY (mes, cd_representant)
         )""", ())
-    execute_insert("CREATE TABLE IF NOT EXISTS fcp_balanco_repr_meses (mes DATE PRIMARY KEY, dt_calculado TIMESTAMPTZ NOT NULL DEFAULT NOW())", ())
+    execute_insert("CREATE TABLE IF NOT EXISTS fcp_balanco_repr_mes2 (mes DATE PRIMARY KEY, dt_calculado TIMESTAMPTZ NOT NULL DEFAULT NOW())", ())
 
 
 def _meses_fechados_repr() -> list:
@@ -209,11 +212,11 @@ def _meses_fechados_repr() -> list:
 def _garantir_vendas_representantes() -> list:
     _criar_tabela_repr()
     meses = _meses_fechados_repr()
-    feitos = {r["mes"] for r in (execute_query("SELECT mes FROM fcp_balanco_repr_meses WHERE mes >= %s", (meses[0],)) or [])}
+    feitos = {r["mes"] for r in (execute_query("SELECT mes FROM fcp_balanco_repr_mes2 WHERE mes >= %s", (meses[0],)) or [])}
     faltam = [m for m in meses if m not in feitos]
     if faltam:
         with _lock_repr:
-            feitos = {r["mes"] for r in (execute_query("SELECT mes FROM fcp_balanco_repr_meses WHERE mes >= %s", (meses[0],)) or [])}
+            feitos = {r["mes"] for r in (execute_query("SELECT mes FROM fcp_balanco_repr_mes2 WHERE mes >= %s", (meses[0],)) or [])}
             for m in [m for m in meses if m not in feitos]:
                 ini = m
                 fim = date(*_somar_meses(m.year, m.month, 1), 1)
@@ -222,39 +225,54 @@ def _garantir_vendas_representantes() -> list:
                     FROM ped_pedidoc c
                     JOIN vr_ped_pedidoi i ON i.cd_empresa = c.cd_empresa AND i.cd_pedido = c.cd_pedido
                     WHERE c.dt_pedido >= %s AND c.dt_pedido < %s AND c.tp_situacao <> 6
-                      AND c.cd_representant IS NOT NULL AND c.cd_representant <> %s
-                    GROUP BY 1""", (ini, fim, REPRESENTANTE_EXCLUIDO)) or []
-                execute_insert("DELETE FROM fcp_balanco_repr_vendas WHERE mes = %s", (m,))
+                      AND c.cd_empresa = %s AND c.cd_representant IS NOT NULL
+                    GROUP BY 1""", (ini, fim, EMPRESA_PEDIDOS_REPR)) or []
+                execute_insert("DELETE FROM fcp_balanco_repr_vend2 WHERE mes = %s", (m,))
                 if rows:
-                    execute_insert("INSERT INTO fcp_balanco_repr_vendas (mes, cd_representant, valor) VALUES " + ",".join(["(%s,%s,%s)"] * len(rows)),
+                    execute_insert("INSERT INTO fcp_balanco_repr_vend2 (mes, cd_representant, valor) VALUES " + ",".join(["(%s,%s,%s)"] * len(rows)),
                                    tuple(x for r in rows for x in (m, r["cd_representant"], round(float(r["v"] or 0), 2))))
-                execute_insert("INSERT INTO fcp_balanco_repr_meses (mes) VALUES (%s) ON CONFLICT (mes) DO UPDATE SET dt_calculado = NOW()", (m,))
+                execute_insert("INSERT INTO fcp_balanco_repr_mes2 (mes) VALUES (%s) ON CONFLICT (mes) DO UPDATE SET dt_calculado = NOW()", (m,))
                 print(f"[BALANCO] Vendas por representante de {m:%Y-%m} calculadas ({len(rows)} representantes)")
     return meses
 
 
+_cache_repr: dict = {"chave": None, "itens": None}
+
+
 def _rescisao_representantes() -> list:
-    """[{cd, nome, vendasUltimoMes, vendas12m, valor}] - valor = vendas 12 meses / 12."""
+    """[{cd, nome, vendasUltimoMes, vendas12m, valor}] - valor = vendas 12 meses / 12.
+    Guardado em memoria enquanto os meses fechados forem os mesmos (so muda na virada
+    do mes); o loop em background deixa pronto, entao a tela nao espera o banco."""
+    chave = _meses_fechados_repr()[-1]
+    if _cache_repr["chave"] == chave and _cache_repr["itens"] is not None:
+        return _cache_repr["itens"]
+    itens = _calcular_rescisao_representantes()
+    _cache_repr.update(chave=chave, itens=itens)
+    return itens
+
+
+def _calcular_rescisao_representantes() -> list:
     meses = _garantir_vendas_representantes()
     rows = execute_query("""
         SELECT v.cd_representant, COALESCE(MAX(r.nm_representant), '') AS nome,
                SUM(v.valor) FILTER (WHERE v.mes = %s) AS ult_mes, SUM(v.valor) AS v12
-        FROM fcp_balanco_repr_vendas v
+        FROM fcp_balanco_repr_vend2 v
         LEFT JOIN vr_pes_representant r ON r.cd_representant = v.cd_representant
-        WHERE v.mes >= %s AND v.mes <= %s
+        WHERE v.mes >= %s AND v.mes <= %s AND v.cd_representant <> ALL(%s)
         GROUP BY v.cd_representant
         HAVING COALESCE(SUM(v.valor) FILTER (WHERE v.mes = %s), 0) > 0
-        ORDER BY SUM(v.valor) DESC""", (meses[-1], meses[0], meses[-1], meses[-1])) or []
+        ORDER BY SUM(v.valor) DESC""", (meses[-1], meses[0], meses[-1], list(REPRESENTANTES_EXCLUIDOS), meses[-1])) or []
     return [{"cd": r["cd_representant"], "nome": (r["nome"] or "").strip(), "vendasUltimoMes": float(r["ult_mes"] or 0),
              "vendas12m": float(r["v12"] or 0), "valor": round(float(r["v12"] or 0) / 12, 2)} for r in rows]
 
 
 async def loop_vendas_representantes() -> None:
     """Deixa os meses fechados calculados em background (a consulta e lenta)."""
-    await asyncio.sleep(90)
+    await asyncio.sleep(20)
     while True:
         try:
             await asyncio.to_thread(_garantir_vendas_representantes)
+            await asyncio.to_thread(_rescisao_representantes)  # deixa o resultado pronto em memoria
         except Exception as e:
             print(f"[BALANCO] Erro ao calcular vendas por representante: {e}")
         await asyncio.sleep(6 * 3600)
@@ -396,7 +414,23 @@ def _fmt_brl(v: float) -> str:
     return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+_cache_rescisoes: dict = {}
+TTL_CACHE_RESCISOES_SEG = 30 * 60
+
+
 def _rescisoes_detalhadas(mes_referencia: str, empresas: Optional[str]) -> list:
+    """Cache em memoria (30 min) do calculo de rescisoes de aluguel: o modal e o
+    total do balanco usam o mesmo resultado e o calculo e lento (varias consultas)."""
+    chave = (mes_referencia, empresas or "")
+    hit = _cache_rescisoes.get(chave)
+    if hit and time.time() - hit[0] < TTL_CACHE_RESCISOES_SEG:
+        return hit[1]
+    itens = _rescisoes_detalhadas_calc(mes_referencia, empresas)
+    _cache_rescisoes[chave] = (time.time(), itens)
+    return itens
+
+
+def _rescisoes_detalhadas_calc(mes_referencia: str, empresas: Optional[str]) -> list:
     """Um item por caso cadastrado com multa > 0: descricao, texto de memoria do
     calculo e valor (multa + devolucao de investimento, ja com reducao)."""
     _criar_tabela_rescisoes()
@@ -1006,6 +1040,8 @@ def get_balanco_patrimonial(
 ):
     """Balanco com cache em banco (cache_telas): vale 30 min; vencido, entrega o
     salvo do mesmo dia e atualiza por tras; resposta incompleta nao e guardada."""
+    if forcar:
+        _cache_rescisoes.clear()  # "Atualizar dados" tambem refaz o calculo das rescisoes de aluguel
     chave = f"balanco-dados|{mesReferencia}|{empresas or ''}|{int(semRescisaoFolha)}{int(semRescisaoShopping)}"
     return cache_telas.obter(
         chave, TTL_CACHE_BALANCO_SEG,
