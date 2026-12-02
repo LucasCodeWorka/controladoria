@@ -1408,6 +1408,7 @@ export default function FluxoCaixaPage() {
   const [simBoletoRef, setSimBoletoRef] = useState<Record<string, { base: number; descontado: number }> | null>(null);
   const [simBoletoCarregando, setSimBoletoCarregando] = useState(false);
   const [simBoletoErro, setSimBoletoErro] = useState('');
+  const [simBoletoBase, setSimBoletoBase] = useState<'1' | '2' | 'media'>('1');
   const pedidoBoletoPorBancoRef = useRef(0);
   const [sortKey, setSortKey] = useState<'nome' | 'valor'>('valor');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -1654,11 +1655,11 @@ export default function FluxoCaixaPage() {
     }
   }
 
-  async function simularBoletoAReceber() {
+  async function simularBoletoAReceber(baseEscolhida: '1' | '2' | 'media' = simBoletoBase) {
     setSimBoletoCarregando(true);
     setSimBoletoErro('');
     try {
-      const params = new URLSearchParams({ dt_inicio: dtInicio, dt_fim: dtFim });
+      const params = new URLSearchParams({ dt_inicio: dtInicio, dt_fim: dtFim, base: baseEscolhida });
       if (empresasSelecionadas.size > 0 && empresasSelecionadas.size < empresasDisponiveis.length) {
         params.set('empresas', Array.from(empresasSelecionadas).join(','));
       }
@@ -2606,6 +2607,23 @@ export default function FluxoCaixaPage() {
                 </React.Fragment>
               ))}
               <span className="w-2" />
+              <label className="flex items-center gap-1 text-xs font-semibold text-black">
+                Base:
+                <select
+                  value={simBoletoBase}
+                  disabled={simBoletoCarregando}
+                  onChange={(e) => {
+                    const nova = e.target.value as '1' | '2' | 'media';
+                    setSimBoletoBase(nova);
+                    if (simBoletoRef) simularBoletoAReceber(nova);
+                  }}
+                  className="rounded-md border border-gray-300 bg-white px-1.5 py-1 text-xs font-medium text-black"
+                >
+                  <option value="1">Ano anterior</option>
+                  <option value="2">2 anos atrás</option>
+                  <option value="media">Média dos dois</option>
+                </select>
+              </label>
               {simBoletoRef ? (
                 <>
                   <span className="text-xs font-semibold text-orange-700" title="Boleto dos dias após 30 dias completado até o valor recebido no mesmo dia da semana do ano anterior">
@@ -2622,7 +2640,7 @@ export default function FluxoCaixaPage() {
               ) : (
                 <button
                   type="button"
-                  onClick={simularBoletoAReceber}
+                  onClick={() => simularBoletoAReceber()}
                   disabled={simBoletoCarregando || !dados}
                   title="Completa o Boleto dos dias a partir de 30 dias à frente (parcela mínima) com o que foi recebido no mesmo dia da semana do ano anterior (não altera dias já passados nem grava nada)"
                   className="text-xs font-semibold rounded-full px-2.5 py-1 border border-sky-500 bg-sky-50 text-sky-800 hover:bg-sky-100 disabled:opacity-50 transition-colors"

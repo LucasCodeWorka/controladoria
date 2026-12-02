@@ -873,6 +873,7 @@ def obter_boleto_ano_anterior(
     dt_inicio: str = Query(...),
     dt_fim: str = Query(...),
     empresas: Optional[str] = Query(None),
+    base: str = Query("1", description="1 = ano anterior, 2 = dois anos atras, media = media dos dois"),
 ):
     _criar_tabelas_fluxo_caixa()
     primeiro_dia = date.today() + timedelta(days=SIM_BOLETO_DIAS_CARENCIA + 1)
@@ -880,27 +881,33 @@ def obter_boleto_ano_anterior(
     fim = date.fromisoformat(dt_fim)
     if fim < ini:
         return {"dias": {}, "totalBase": 0.0, "totalDescontado": 0.0}
-    desloc = timedelta(days=364)
     lista = _parse_empresas(empresas)
+    anos = {"1": [1], "2": [2], "media": [1, 2]}.get(base, [1])
 
-    ini_ant, fim_ant = ini - desloc, fim - desloc
-    where = f"""WHERE tp_documento IN (1) AND tp_situacao = '1' AND nr_portador < 999
-        AND tp_cobranca <> 2 AND (vl_pago > 0 OR dt_vencimento::date >= CURRENT_DATE)
-        AND {_PRE_FILTRO_VENCIMENTO}
-        AND {_EXPR_DT_BOLETO_EFETIVA} BETWEEN %s AND %s"""
-    params: list = [ini_ant, fim_ant, ini_ant, fim_ant]
-    if lista:
-        where += " AND cd_empresa = ANY(%s)"
-        params.append(lista)
-    rows = execute_query(
-        f"""SELECT {_EXPR_DT_BOLETO_EFETIVA}::date AS dia, ROUND(SUM(CASE WHEN vl_pago > 0 THEN vl_pago ELSE vl_fatura END)::numeric, 2) AS valor
-            FROM vr_fcr_faturai {where} GROUP BY 1 ORDER BY 1""",
-        tuple(params),
-    ) or []
+    def _base_do_ano(n_anos: int) -> dict:
+        # 52 semanas exatas por ano (364 dias) mantem o dia da semana.
+        desloc = timedelta(days=364 * n_anos)
+        ini_ant, fim_ant = ini - desloc, fim - desloc
+        where = f"""WHERE tp_documento IN (1) AND tp_situacao = '1' AND nr_portador < 999
+            AND tp_cobranca <> 2 AND (vl_pago > 0 OR dt_vencimento::date >= CURRENT_DATE)
+            AND {_PRE_FILTRO_VENCIMENTO}
+            AND {_EXPR_DT_BOLETO_EFETIVA} BETWEEN %s AND %s"""
+        params: list = [ini_ant, fim_ant, ini_ant, fim_ant]
+        if lista:
+            where += " AND cd_empresa = ANY(%s)"
+            params.append(lista)
+        rows = execute_query(
+            f"""SELECT {_EXPR_DT_BOLETO_EFETIVA}::date AS dia, ROUND(SUM(CASE WHEN vl_pago > 0 THEN vl_pago ELSE vl_fatura END)::numeric, 2) AS valor
+                FROM vr_fcr_faturai {where} GROUP BY 1 ORDER BY 1""",
+            tuple(params),
+        ) or []
+        return {(r["dia"] + desloc).isoformat(): float(r["valor"]) for r in rows}
+
+    bases = [_base_do_ano(n) for n in anos]
     dias: dict = {}
-    for r in rows:
-        d = (r["dia"] + desloc).isoformat()
-        dias[d] = {"base": float(r["valor"]), "descontado": 0.0}
+    for d in set().union(*[set(b) for b in bases]):
+        # Media: dia sem titulos num dos anos conta como zero nesse ano.
+        dias[d] = {"base": round(sum(b.get(d, 0.0) for b in bases) / len(bases), 2), "descontado": 0.0}
 
     # Ja descontado neste ano, por dia efetivo de vencimento (so empresa 001).
     if not lista or 1 in lista:
