@@ -2014,8 +2014,8 @@ export default function FluxoCaixaPage() {
     const effReal = ev('real', dia.real);
     const effPed = ev('pedidos', dia.pedidos);
     const effOutras = ev('outrasEntradas', dia.outrasEntradas);
-    // Simulacao: so dia futuro; completa ate o valor do ano anterior, nunca reduz.
-    const simBol = simBoletoRef && dia.dia > isoHoje() ? Math.max(0, (simBoletoRef[dia.dia] || 0) - (dia.boleto || 0)) : 0;
+    // Simulacao: so depois de hoje + 30 dias (parcela minima; antes disso o boleto ja esta emitido); completa ate o valor do ano anterior, nunca reduz.
+    const simBol = simBoletoRef && dia.dia > isoHoje(30) ? Math.max(0, (simBoletoRef[dia.dia] || 0) - (dia.boleto || 0)) : 0;
     const effBol = ev('boleto', (dia.boleto || 0) + simBol);
     const effCheq = ev('cheque', dia.cheque);
     const effLoj = ev('lojas', adjLojas);
@@ -2607,7 +2607,7 @@ export default function FluxoCaixaPage() {
               <span className="w-2" />
               {simBoletoRef ? (
                 <>
-                  <span className="text-xs font-semibold text-orange-700" title="Boleto dos dias futuros completado até o valor recebido no mesmo dia da semana do ano anterior">
+                  <span className="text-xs font-semibold text-orange-700" title="Boleto dos dias após 30 dias completado até o valor recebido no mesmo dia da semana do ano anterior">
                     Simulado: +{fmtBRL(linhasDiarias.reduce((a, l) => a + l.simBol, 0))} em boletos
                   </span>
                   <button
@@ -2623,7 +2623,7 @@ export default function FluxoCaixaPage() {
                   type="button"
                   onClick={simularBoletoAReceber}
                   disabled={simBoletoCarregando || !dados}
-                  title="Completa o Boleto dos dias futuros com o que foi recebido no mesmo dia da semana do ano anterior (não altera dias já passados nem grava nada)"
+                  title="Completa o Boleto dos dias a partir de 30 dias à frente (parcela mínima) com o que foi recebido no mesmo dia da semana do ano anterior (não altera dias já passados nem grava nada)"
                   className="text-xs font-semibold rounded-full px-2.5 py-1 border border-sky-500 bg-sky-50 text-sky-800 hover:bg-sky-100 disabled:opacity-50 transition-colors"
                 >
                   {simBoletoCarregando ? 'Simulando…' : 'Simular a receber'}

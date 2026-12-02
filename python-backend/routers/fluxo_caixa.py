@@ -860,8 +860,11 @@ def _calcular_boleto_por_banco(dtInicio: str, dtFim: str, empresas: Optional[str
 # MESMO DIA DA SEMANA da semana equivalente do ano anterior (364 dias antes =
 # 52 semanas exatas). Mesmo universo da coluna Boleto (portador < 999, sem
 # cobranca 2, sem faturas descontadas). So olha dias futuros (a partir de
-# amanha) - o que ja passou e o real. Devolve {dia_atual: valor_ano_anterior};
+# hoje + 30 dias) - o que ja passou e o real. Devolve {dia_atual: valor_ano_anterior};
 # quem complementa com o que ja esta previsto e o frontend.
+SIM_BOLETO_DIAS_CARENCIA = 30
+
+
 @router.get("/api/fluxo-caixa/boleto-ano-anterior")
 def obter_boleto_ano_anterior(
     dt_inicio: str = Query(...),
@@ -869,8 +872,10 @@ def obter_boleto_ano_anterior(
     empresas: Optional[str] = Query(None),
 ):
     _criar_tabelas_fluxo_caixa()
-    amanha = date.today() + timedelta(days=1)
-    ini = max(date.fromisoformat(dt_inicio), amanha)
+    # Parcela minima de boleto = 30 dias: o que vence nos proximos 30 dias ja esta
+    # emitido (previsto firme no fluxo), so depois disso a venda nova aparece.
+    primeiro_dia = date.today() + timedelta(days=SIM_BOLETO_DIAS_CARENCIA + 1)
+    ini = max(date.fromisoformat(dt_inicio), primeiro_dia)
     fim = date.fromisoformat(dt_fim)
     if fim < ini:
         return {"dias": {}, "total": 0.0}
