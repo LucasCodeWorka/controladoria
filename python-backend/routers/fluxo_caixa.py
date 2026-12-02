@@ -856,12 +856,15 @@ def _calcular_boleto_por_banco(dtInicio: str, dtFim: str, empresas: Optional[str
 
 
 # ── Simulacao "a receber" do Boleto: base = ano anterior ────────────────
-# Cada dia futuro usa o boleto efetivamente recebido (vl_pago, por dt_liq) no
-# MESMO DIA DA SEMANA da semana equivalente do ano anterior (364 dias antes =
-# 52 semanas exatas). Mesmo universo da coluna Boleto (portador < 999, sem
-# cobranca 2, sem faturas descontadas). So olha dias futuros (a partir de
-# hoje + 30 dias) - o que ja passou e o real. Devolve {dia_atual: valor_ano_anterior};
-# quem complementa com o que ja esta previsto e o frontend.
+# Cada dia futuro (a partir de hoje + 30 dias, parcela minima) usa, como base,
+# o boleto RECEBIDO (vl_pago) dos titulos que VENCIAM (data efetiva, igual a
+# coluna Boleto) no mesmo dia da semana do ano anterior (364 dias antes = 52
+# semanas). Base CHEIA: inclui titulos que foram descontados no banco - o
+# titulo descontado e liquidado no dia do desconto, nao no vencimento, entao
+# nao da pra usar a data de liquidacao. Depois abate o que JA foi descontado
+# neste ano e vence naquele dia (borderos, empresa 001): esse dinheiro entrou
+# antecipado. Devolve, por dia atual, {base, descontado}; quem completa com o
+# previsto firme (net = max(0, base - descontado - previsto)) e o frontend.
 SIM_BOLETO_DIAS_CARENCIA = 30
 
 
@@ -872,33 +875,52 @@ def obter_boleto_ano_anterior(
     empresas: Optional[str] = Query(None),
 ):
     _criar_tabelas_fluxo_caixa()
-    # Parcela minima de boleto = 30 dias: o que vence nos proximos 30 dias ja esta
-    # emitido (previsto firme no fluxo), so depois disso a venda nova aparece.
     primeiro_dia = date.today() + timedelta(days=SIM_BOLETO_DIAS_CARENCIA + 1)
     ini = max(date.fromisoformat(dt_inicio), primeiro_dia)
     fim = date.fromisoformat(dt_fim)
     if fim < ini:
-        return {"dias": {}, "total": 0.0}
-    deslocamento = timedelta(days=364)
+        return {"dias": {}, "totalBase": 0.0, "totalDescontado": 0.0}
+    desloc = timedelta(days=364)
+    lista = _parse_empresas(empresas)
+
+    ini_ant, fim_ant = ini - desloc, fim - desloc
     where = f"""WHERE tp_documento IN (1) AND tp_situacao = '1' AND nr_portador < 999
         AND tp_cobranca <> 2 AND vl_pago > 0
-        AND dt_liq >= %s AND dt_liq < %s
-        AND {_FILTRO_SEM_DESCONTADAS}"""
-    params: list = [ini - deslocamento, fim - deslocamento + timedelta(days=1)]
-    lista = _parse_empresas(empresas)
+        AND {_PRE_FILTRO_VENCIMENTO}
+        AND {_EXPR_DT_BOLETO_EFETIVA} BETWEEN %s AND %s"""
+    params: list = [ini_ant, fim_ant, ini_ant, fim_ant]
     if lista:
         where += " AND cd_empresa = ANY(%s)"
         params.append(lista)
     rows = execute_query(
-        f"""SELECT dt_liq::date AS dia, ROUND(SUM(vl_pago)::numeric, 2) AS valor
+        f"""SELECT {_EXPR_DT_BOLETO_EFETIVA}::date AS dia, ROUND(SUM(vl_pago)::numeric, 2) AS valor
             FROM vr_fcr_faturai {where} GROUP BY 1 ORDER BY 1""",
         tuple(params),
     ) or []
-    dias = {}
+    dias: dict = {}
     for r in rows:
-        dia_atual = r["dia"] + deslocamento
-        dias[dia_atual.isoformat()] = float(r["valor"])
-    return {"dias": dias, "total": round(sum(dias.values()), 2)}
+        d = (r["dia"] + desloc).isoformat()
+        dias[d] = {"base": float(r["valor"]), "descontado": 0.0}
+
+    # Ja descontado neste ano, por dia efetivo de vencimento (so empresa 001).
+    if not lista or 1 in lista:
+        desc_rows = execute_query(
+            f"""SELECT dia, ROUND(SUM(valor)::numeric, 2) AS valor FROM (
+                    SELECT fn_fc_dt_boleto_efetiva(vencimento)::date AS dia, valor
+                    FROM borderos
+                    WHERE vencimento >= %s::date - {_FOLGA_DIAS_DT_EFETIVA} AND vencimento <= %s::date
+                ) t WHERE dia BETWEEN %s AND %s GROUP BY 1""",
+            (ini, fim, ini, fim),
+        ) or []
+        for r in desc_rows:
+            d = r["dia"].isoformat()
+            dias.setdefault(d, {"base": 0.0, "descontado": 0.0})["descontado"] = float(r["valor"])
+
+    return {
+        "dias": dias,
+        "totalBase": round(sum(v["base"] for v in dias.values()), 2),
+        "totalDescontado": round(sum(v["descontado"] for v in dias.values()), 2),
+    }
 
 
 @router.get("/api/fluxo-caixa/boleto-detalhe")

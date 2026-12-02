@@ -1405,7 +1405,7 @@ export default function FluxoCaixaPage() {
   // Simulacao "a receber" do Boleto (base: ano anterior, so dias futuros). Guarda so
   // a referencia do ano anterior por dia; o complemento (referencia - o que ja esta
   // previsto) e calculado na tabela. So na tela: nao grava nada e some ao reconsultar.
-  const [simBoletoRef, setSimBoletoRef] = useState<Record<string, number> | null>(null);
+  const [simBoletoRef, setSimBoletoRef] = useState<Record<string, { base: number; descontado: number }> | null>(null);
   const [simBoletoCarregando, setSimBoletoCarregando] = useState(false);
   const [simBoletoErro, setSimBoletoErro] = useState('');
   const pedidoBoletoPorBancoRef = useRef(0);
@@ -2015,7 +2015,8 @@ export default function FluxoCaixaPage() {
     const effPed = ev('pedidos', dia.pedidos);
     const effOutras = ev('outrasEntradas', dia.outrasEntradas);
     // Simulacao: so depois de hoje + 30 dias (parcela minima; antes disso o boleto ja esta emitido); completa ate o valor do ano anterior, nunca reduz.
-    const simBol = simBoletoRef && dia.dia > isoHoje(30) ? Math.max(0, (simBoletoRef[dia.dia] || 0) - (dia.boleto || 0)) : 0;
+    const simRef = simBoletoRef && dia.dia > isoHoje(30) ? simBoletoRef[dia.dia] : undefined;
+    const simBol = simRef ? Math.max(0, simRef.base - simRef.descontado - (dia.boleto || 0)) : 0;
     const effBol = ev('boleto', (dia.boleto || 0) + simBol);
     const effCheq = ev('cheque', dia.cheque);
     const effLoj = ev('lojas', adjLojas);
@@ -2030,7 +2031,7 @@ export default function FluxoCaixaPage() {
     acumLocal += effSaldoDia;
 
     return {
-      dia, adjLojas, adjMulti, previsaoComGarantia, ehDiaPagamentoGarantia, simBol,
+      dia, adjLojas, adjMulti, previsaoComGarantia, ehDiaPagamentoGarantia, simBol, simRef,
       effPrev, effReal, effPed, effOutras, effBol, effCheq, effLoj, effCart, effMulti,
       effSaidas, effEntradas, effSaldoDia, saldoAcum: acumLocal,
     };
@@ -2723,7 +2724,7 @@ export default function FluxoCaixaPage() {
                           <>
                             {celula('outrasEntradas', l.dia.outrasEntradas, '#7c3aed', bgHover)}
                             {celula('boleto', (l.dia.boleto || 0) + l.simBol, '#0284c7', bgHover, '', () => boletoDetalheAbrir(l.dia.dia), 'Ver faturas',
-                              l.simBol > 0 ? { simbolo: 'sim.', dica: `Simulado pelo ano anterior: ${fmtBRL(l.simBol)} (previsto firme ${fmtBRL(l.dia.boleto || 0)})` } : undefined)}
+                              l.simBol > 0 ? { simbolo: 'sim.', dica: `Simulado: ${fmtBRL(l.simBol)} = ano anterior ${fmtBRL(l.simRef?.base || 0)} − já descontado ${fmtBRL(l.simRef?.descontado || 0)} − previsto firme ${fmtBRL(l.dia.boleto || 0)}` } : undefined)}
                             {celula('cheque', l.dia.cheque, '#059669', bgHover)}
                             {celula('lojas', l.adjLojas, '#0891b2', bgHover)}
                             {celula('cartao', l.dia.cartao, '#4d7c0f', bgHover)}
