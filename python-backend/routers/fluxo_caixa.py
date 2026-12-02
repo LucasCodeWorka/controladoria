@@ -885,7 +885,7 @@ def obter_boleto_ano_anterior(
 
     ini_ant, fim_ant = ini - desloc, fim - desloc
     where = f"""WHERE tp_documento IN (1) AND tp_situacao = '1' AND nr_portador < 999
-        AND tp_cobranca <> 2 AND vl_pago > 0
+        AND tp_cobranca <> 2 AND (vl_pago > 0 OR dt_vencimento::date >= CURRENT_DATE)
         AND {_PRE_FILTRO_VENCIMENTO}
         AND {_EXPR_DT_BOLETO_EFETIVA} BETWEEN %s AND %s"""
     params: list = [ini_ant, fim_ant, ini_ant, fim_ant]
@@ -893,7 +893,7 @@ def obter_boleto_ano_anterior(
         where += " AND cd_empresa = ANY(%s)"
         params.append(lista)
     rows = execute_query(
-        f"""SELECT {_EXPR_DT_BOLETO_EFETIVA}::date AS dia, ROUND(SUM(vl_pago)::numeric, 2) AS valor
+        f"""SELECT {_EXPR_DT_BOLETO_EFETIVA}::date AS dia, ROUND(SUM(CASE WHEN vl_pago > 0 THEN vl_pago ELSE vl_fatura END)::numeric, 2) AS valor
             FROM vr_fcr_faturai {where} GROUP BY 1 ORDER BY 1""",
         tuple(params),
     ) or []
