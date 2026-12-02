@@ -8,7 +8,7 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const params = new URLSearchParams();
-    for (const nome of ['dt_inicio', 'dt_fim', 'empresas']) {
+    for (const nome of ['dt_inicio', 'dt_fim', 'empresas', 'base']) {
       const valor = searchParams.get(nome);
       if (valor) params.set(nome, valor);
     }
