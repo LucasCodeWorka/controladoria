@@ -855,6 +855,47 @@ def _calcular_boleto_por_banco(dtInicio: str, dtFim: str, empresas: Optional[str
     return sorted(por_banco.values(), key=lambda b: -b["valor"])
 
 
+# ── Simulacao "a receber" do Boleto: base = ano anterior ────────────────
+# Cada dia futuro usa o boleto efetivamente recebido (vl_pago, por dt_liq) no
+# MESMO DIA DA SEMANA da semana equivalente do ano anterior (364 dias antes =
+# 52 semanas exatas). Mesmo universo da coluna Boleto (portador < 999, sem
+# cobranca 2, sem faturas descontadas). So olha dias futuros (a partir de
+# amanha) - o que ja passou e o real. Devolve {dia_atual: valor_ano_anterior};
+# quem complementa com o que ja esta previsto e o frontend.
+@router.get("/api/fluxo-caixa/boleto-ano-anterior")
+def obter_boleto_ano_anterior(
+    dt_inicio: str = Query(...),
+    dt_fim: str = Query(...),
+    empresas: Optional[str] = Query(None),
+):
+    _criar_tabelas_fluxo_caixa()
+    amanha = date.today() + timedelta(days=1)
+    ini = max(date.fromisoformat(dt_inicio), amanha)
+    fim = date.fromisoformat(dt_fim)
+    if fim < ini:
+        return {"dias": {}, "total": 0.0}
+    deslocamento = timedelta(days=364)
+    where = f"""WHERE tp_documento IN (1) AND tp_situacao = '1' AND nr_portador < 999
+        AND tp_cobranca <> 2 AND vl_pago > 0
+        AND dt_liq >= %s AND dt_liq < %s
+        AND {_FILTRO_SEM_DESCONTADAS}"""
+    params: list = [ini - deslocamento, fim - deslocamento + timedelta(days=1)]
+    lista = _parse_empresas(empresas)
+    if lista:
+        where += " AND cd_empresa = ANY(%s)"
+        params.append(lista)
+    rows = execute_query(
+        f"""SELECT dt_liq::date AS dia, ROUND(SUM(vl_pago)::numeric, 2) AS valor
+            FROM vr_fcr_faturai {where} GROUP BY 1 ORDER BY 1""",
+        tuple(params),
+    ) or []
+    dias = {}
+    for r in rows:
+        dia_atual = r["dia"] + deslocamento
+        dias[dia_atual.isoformat()] = float(r["valor"])
+    return {"dias": dias, "total": round(sum(dias.values()), 2)}
+
+
 @router.get("/api/fluxo-caixa/boleto-detalhe")
 def obter_boleto_detalhe(
     dia: str = Query(..., description="Dia efetivo (YYYY-MM-DD), mesma data mostrada na coluna Boleto"),

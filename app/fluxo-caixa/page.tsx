@@ -1402,6 +1402,12 @@ export default function FluxoCaixaPage() {
   // Modal por banco: 'recebimento' (padrao, com D+1/fim de semana/feriado) ou 'vencimento' (puro).
   const [boletoBancoVisao, setBoletoBancoVisao] = useState<'recebimento' | 'vencimento'>('recebimento');
   const [boletoPorBancoErro, setBoletoPorBancoErro] = useState(false);
+  // Simulacao "a receber" do Boleto (base: ano anterior, so dias futuros). Guarda so
+  // a referencia do ano anterior por dia; o complemento (referencia - o que ja esta
+  // previsto) e calculado na tabela. So na tela: nao grava nada e some ao reconsultar.
+  const [simBoletoRef, setSimBoletoRef] = useState<Record<string, number> | null>(null);
+  const [simBoletoCarregando, setSimBoletoCarregando] = useState(false);
+  const [simBoletoErro, setSimBoletoErro] = useState('');
   const pedidoBoletoPorBancoRef = useRef(0);
   const [sortKey, setSortKey] = useState<'nome' | 'valor'>('valor');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -1622,6 +1628,8 @@ export default function FluxoCaixaPage() {
       const qs = params.toString();
       consultaRef.current = qs;
       limparDespesaSel();
+      setSimBoletoRef(null);
+      setSimBoletoErro('');
       buscarCarteira();
       const [respDados, respFornecedor, respDespesa, respSaldos] = await Promise.all([
         fetch(`/api/fluxo-caixa/dados?${qs}`, { cache: 'no-store' }),
@@ -1643,6 +1651,25 @@ export default function FluxoCaixaPage() {
       setErro('Erro ao buscar os dados. Tente novamente.');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function simularBoletoAReceber() {
+    setSimBoletoCarregando(true);
+    setSimBoletoErro('');
+    try {
+      const params = new URLSearchParams({ dt_inicio: dtInicio, dt_fim: dtFim });
+      if (empresasSelecionadas.size > 0 && empresasSelecionadas.size < empresasDisponiveis.length) {
+        params.set('empresas', Array.from(empresasSelecionadas).join(','));
+      }
+      const resp = await fetch(`/api/fluxo-caixa/boleto-ano-anterior?${params.toString()}`, { cache: 'no-store' });
+      const json = await resp.json();
+      if (!resp.ok || json.error) throw new Error(json.error || json.detail || `HTTP ${resp.status}`);
+      setSimBoletoRef(json.dias || {});
+    } catch (e) {
+      setSimBoletoErro(e instanceof Error ? e.message : 'Erro ao simular');
+    } finally {
+      setSimBoletoCarregando(false);
     }
   }
 
@@ -1987,7 +2014,9 @@ export default function FluxoCaixaPage() {
     const effReal = ev('real', dia.real);
     const effPed = ev('pedidos', dia.pedidos);
     const effOutras = ev('outrasEntradas', dia.outrasEntradas);
-    const effBol = ev('boleto', dia.boleto);
+    // Simulacao: so dia futuro; completa ate o valor do ano anterior, nunca reduz.
+    const simBol = simBoletoRef && dia.dia > isoHoje() ? Math.max(0, (simBoletoRef[dia.dia] || 0) - (dia.boleto || 0)) : 0;
+    const effBol = ev('boleto', (dia.boleto || 0) + simBol);
     const effCheq = ev('cheque', dia.cheque);
     const effLoj = ev('lojas', adjLojas);
     const effCart = ev('cartao', dia.cartao);
@@ -2001,7 +2030,7 @@ export default function FluxoCaixaPage() {
     acumLocal += effSaldoDia;
 
     return {
-      dia, adjLojas, adjMulti, previsaoComGarantia, ehDiaPagamentoGarantia,
+      dia, adjLojas, adjMulti, previsaoComGarantia, ehDiaPagamentoGarantia, simBol,
       effPrev, effReal, effPed, effOutras, effBol, effCheq, effLoj, effCart, effMulti,
       effSaidas, effEntradas, effSaldoDia, saldoAcum: acumLocal,
     };
@@ -2064,7 +2093,7 @@ export default function FluxoCaixaPage() {
     real: acc.real + (l.dia.real || 0),
     pedidos: acc.pedidos + (l.dia.pedidos || 0),
     outrasEntradas: acc.outrasEntradas + (l.dia.outrasEntradas || 0),
-    boleto: acc.boleto + (l.dia.boleto || 0),
+    boleto: acc.boleto + (l.dia.boleto || 0) + l.simBol,
     cheque: acc.cheque + (l.dia.cheque || 0),
     lojas: acc.lojas + l.adjLojas,
     cartao: acc.cartao + (l.dia.cartao || 0),
@@ -2575,6 +2604,32 @@ export default function FluxoCaixaPage() {
                   <span className="w-2" />
                 </React.Fragment>
               ))}
+              <span className="w-2" />
+              {simBoletoRef ? (
+                <>
+                  <span className="text-xs font-semibold text-orange-700" title="Boleto dos dias futuros completado até o valor recebido no mesmo dia da semana do ano anterior">
+                    Simulado: +{fmtBRL(linhasDiarias.reduce((a, l) => a + l.simBol, 0))} em boletos
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSimBoletoRef(null)}
+                    className="text-xs font-semibold rounded-full px-2.5 py-1 border border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100 transition-colors"
+                  >
+                    Limpar simulação
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={simularBoletoAReceber}
+                  disabled={simBoletoCarregando || !dados}
+                  title="Completa o Boleto dos dias futuros com o que foi recebido no mesmo dia da semana do ano anterior (não altera dias já passados nem grava nada)"
+                  className="text-xs font-semibold rounded-full px-2.5 py-1 border border-sky-500 bg-sky-50 text-sky-800 hover:bg-sky-100 disabled:opacity-50 transition-colors"
+                >
+                  {simBoletoCarregando ? 'Simulando…' : 'Simular a receber'}
+                </button>
+              )}
+              {simBoletoErro && <span className="text-xs text-red-700">{simBoletoErro}</span>}
             </div>
 
             <PainelComparacao c={cenarios} />
@@ -2667,7 +2722,8 @@ export default function FluxoCaixaPage() {
                         ) : (
                           <>
                             {celula('outrasEntradas', l.dia.outrasEntradas, '#7c3aed', bgHover)}
-                            {celula('boleto', l.dia.boleto, '#0284c7', bgHover, '', () => boletoDetalheAbrir(l.dia.dia))}
+                            {celula('boleto', (l.dia.boleto || 0) + l.simBol, '#0284c7', bgHover, '', () => boletoDetalheAbrir(l.dia.dia), 'Ver faturas',
+                              l.simBol > 0 ? { simbolo: 'sim.', dica: `Simulado pelo ano anterior: ${fmtBRL(l.simBol)} (previsto firme ${fmtBRL(l.dia.boleto || 0)})` } : undefined)}
                             {celula('cheque', l.dia.cheque, '#059669', bgHover)}
                             {celula('lojas', l.adjLojas, '#0891b2', bgHover)}
                             {celula('cartao', l.dia.cartao, '#4d7c0f', bgHover)}
