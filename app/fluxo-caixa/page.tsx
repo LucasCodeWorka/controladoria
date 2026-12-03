@@ -1410,7 +1410,8 @@ export default function FluxoCaixaPage() {
   const [simBoletoErro, setSimBoletoErro] = useState('');
   const [simBoletoBase, setSimBoletoBase] = useState<'1' | '2' | 'media'>('1');
   // Simulacao "a pagar": materia-prima (OP.01) do ano anterior; completa o lancado (duplicatas
-  // em aberto) ate a base e nunca reduz. Mesma base escolhivel do boleto; so na tela.
+  // em aberto) ate a base e nunca reduz. Base escolhivel propria (independe da do boleto); so na tela.
+  const [simMpBase, setSimMpBase] = useState<'1' | '2' | 'media'>('1');
   const [simMpRef, setSimMpRef] = useState<Record<string, { base: number; lancado: number }> | null>(null);
   const [simMpCarregando, setSimMpCarregando] = useState(false);
   const [simMpErro, setSimMpErro] = useState('');
@@ -1681,7 +1682,7 @@ export default function FluxoCaixaPage() {
     }
   }
 
-  async function simularMpAPagar(baseEscolhida: '1' | '2' | 'media' = simBoletoBase) {
+  async function simularMpAPagar(baseEscolhida: '1' | '2' | 'media' = simMpBase) {
     setSimMpCarregando(true);
     setSimMpErro('');
     try {
@@ -1699,6 +1700,10 @@ export default function FluxoCaixaPage() {
       setSimMpCarregando(false);
     }
   }
+
+  // Ano do primeiro dia que a simulacao pode alterar (depois da carencia de 30 dias): as bases
+  // sao esse ano - 1 (364 dias antes) e esse ano - 2 (728 dias antes).
+  const anoSimulacao = Number(((dtInicio > isoHoje(31) ? dtInicio : isoHoje(31)) || isoHoje(31)).slice(0, 4));
 
   // Fora do Promise.all principal: e mais lento (cruza com fcr_fatcodbar)
   // e nao deve segurar a tabela se demorar ou falhar.
@@ -2636,22 +2641,21 @@ export default function FluxoCaixaPage() {
                 </React.Fragment>
               ))}
               <span className="w-2" />
+              <span className="text-xs font-bold text-black uppercase tracking-wide mr-1">A receber:</span>
               <label className="flex items-center gap-1 text-xs font-semibold text-black">
                 Base:
                 <select
                   value={simBoletoBase}
-                  disabled={simBoletoCarregando || simMpCarregando}
+                  disabled={simBoletoCarregando}
                   onChange={(e) => {
                     const nova = e.target.value as '1' | '2' | 'media';
                     setSimBoletoBase(nova);
                     if (simBoletoRef) simularBoletoAReceber(nova);
-                    if (simMpRef) simularMpAPagar(nova);
                   }}
                   className="rounded-md border border-gray-300 bg-white px-1.5 py-1 text-xs font-medium text-black"
                 >
-                  <option value="1">Ano anterior</option>
-                  <option value="2">2 anos atrás</option>
-                  <option value="media">Média dos dois</option>
+                  <option value="1">{anoSimulacao - 1}</option>
+                  <option value="2">{anoSimulacao - 2}</option>
                 </select>
               </label>
               {simBoletoRef ? (
@@ -2679,6 +2683,24 @@ export default function FluxoCaixaPage() {
                 </button>
               )}
               {simBoletoErro && <span className="text-xs text-red-700">{simBoletoErro}</span>}
+              <span className="w-3" />
+              <span className="text-xs font-bold text-black uppercase tracking-wide mr-1">A pagar:</span>
+              <label className="flex items-center gap-1 text-xs font-semibold text-black">
+                Base:
+                <select
+                  value={simMpBase}
+                  disabled={simMpCarregando}
+                  onChange={(e) => {
+                    const nova = e.target.value as '1' | '2' | 'media';
+                    setSimMpBase(nova);
+                    if (simMpRef) simularMpAPagar(nova);
+                  }}
+                  className="rounded-md border border-gray-300 bg-white px-1.5 py-1 text-xs font-medium text-black"
+                >
+                  <option value="1">{anoSimulacao - 1}</option>
+                  <option value="2">{anoSimulacao - 2}</option>
+                </select>
+              </label>
               {simMpRef ? (
                 <>
                   <span className="text-xs font-semibold text-orange-700" title="Matéria-prima (OP.01) dos dias após 30 dias completada até o valor do mesmo dia da semana do ano anterior; o que já está lançado em duplicatas é mantido">
