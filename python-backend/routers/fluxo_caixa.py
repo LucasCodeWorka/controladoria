@@ -934,7 +934,8 @@ def obter_boleto_ano_anterior(
 # Base = valor (rateio) das duplicatas de MP que VENCIAM, com a data efetiva
 # das saidas (fim de semana -> segunda), no mesmo dia da semana do ano
 # anterior (364 dias por ano). "Lancado" = o saldo em aberto das duplicatas de
-# MP desse dia (pedido de compra nao entra: ele vira duplicata). O frontend
+# MP desse dia (pedido de compra nao entra: ele vira duplicata). So a partir de
+# hoje + 30 dias (mesma carencia do boleto). O frontend
 # completa: simulado = max(0, base - lancado) - nunca reduz o que ja existe.
 @router.get("/api/fluxo-caixa/mp-ano-anterior")
 def obter_mp_ano_anterior(
@@ -944,7 +945,9 @@ def obter_mp_ano_anterior(
     base: str = Query("1", description="1 = ano anterior, 2 = dois anos atras, media = media dos dois"),
 ):
     _criar_tabelas_fluxo_caixa()
-    ini = max(date.fromisoformat(dt_inicio), date.today() + timedelta(days=1))
+    # Mesma carencia do boleto (30 dias): so ~6% da MP vence em ate 30 dias da emissao,
+    # e o que vence antes disso ja esta lancado em duplicata.
+    ini = max(date.fromisoformat(dt_inicio), date.today() + timedelta(days=SIM_BOLETO_DIAS_CARENCIA + 1))
     fim = date.fromisoformat(dt_fim)
     if fim < ini:
         return {"dias": {}, "totalBase": 0.0, "totalLancado": 0.0}
