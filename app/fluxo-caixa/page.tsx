@@ -1409,6 +1409,11 @@ export default function FluxoCaixaPage() {
   const [simBoletoCarregando, setSimBoletoCarregando] = useState(false);
   const [simBoletoErro, setSimBoletoErro] = useState('');
   const [simBoletoBase, setSimBoletoBase] = useState<'1' | '2' | 'media'>('1');
+  // Simulacao "a pagar": materia-prima (OP.01) do ano anterior; completa o lancado (duplicatas
+  // em aberto) ate a base e nunca reduz. Mesma base escolhivel do boleto; so na tela.
+  const [simMpRef, setSimMpRef] = useState<Record<string, { base: number; lancado: number }> | null>(null);
+  const [simMpCarregando, setSimMpCarregando] = useState(false);
+  const [simMpErro, setSimMpErro] = useState('');
   const pedidoBoletoPorBancoRef = useRef(0);
   const [sortKey, setSortKey] = useState<'nome' | 'valor'>('valor');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -1631,6 +1636,8 @@ export default function FluxoCaixaPage() {
       limparDespesaSel();
       setSimBoletoRef(null);
       setSimBoletoErro('');
+      setSimMpRef(null);
+      setSimMpErro('');
       buscarCarteira();
       const [respDados, respFornecedor, respDespesa, respSaldos] = await Promise.all([
         fetch(`/api/fluxo-caixa/dados?${qs}`, { cache: 'no-store' }),
@@ -1671,6 +1678,25 @@ export default function FluxoCaixaPage() {
       setSimBoletoErro(e instanceof Error ? e.message : 'Erro ao simular');
     } finally {
       setSimBoletoCarregando(false);
+    }
+  }
+
+  async function simularMpAPagar(baseEscolhida: '1' | '2' | 'media' = simBoletoBase) {
+    setSimMpCarregando(true);
+    setSimMpErro('');
+    try {
+      const params = new URLSearchParams({ dt_inicio: dtInicio, dt_fim: dtFim, base: baseEscolhida });
+      if (empresasSelecionadas.size > 0 && empresasSelecionadas.size < empresasDisponiveis.length) {
+        params.set('empresas', Array.from(empresasSelecionadas).join(','));
+      }
+      const resp = await fetch(`/api/fluxo-caixa/mp-ano-anterior?${params.toString()}`, { cache: 'no-store' });
+      const json = await resp.json();
+      if (!resp.ok || json.error) throw new Error(json.error || json.detail || `HTTP ${resp.status}`);
+      setSimMpRef(json.dias || {});
+    } catch (e) {
+      setSimMpErro(e instanceof Error ? e.message : 'Erro ao simular');
+    } finally {
+      setSimMpCarregando(false);
     }
   }
 
@@ -2011,7 +2037,10 @@ export default function FluxoCaixaPage() {
     const ehDiaPagamentoGarantia = usoGarantia > 0 && dtPagamentoGarantia === dia.dia;
     const previsaoComGarantia = (dia.previsao || 0) + (ehDiaPagamentoGarantia ? usoGarantia : 0);
 
-    const effPrev = ev('previsao', previsaoComGarantia);
+    // Simulacao a pagar (MP): so dia futuro; completa o lancado ate a base, nunca reduz.
+    const simMpDia = simMpRef && dia.dia > isoHoje() ? simMpRef[dia.dia] : undefined;
+    const simMp = simMpDia ? Math.max(0, simMpDia.base - simMpDia.lancado) : 0;
+    const effPrev = ev('previsao', previsaoComGarantia + simMp);
     const effReal = ev('real', dia.real);
     const effPed = ev('pedidos', dia.pedidos);
     const effOutras = ev('outrasEntradas', dia.outrasEntradas);
@@ -2032,7 +2061,7 @@ export default function FluxoCaixaPage() {
     acumLocal += effSaldoDia;
 
     return {
-      dia, adjLojas, adjMulti, previsaoComGarantia, ehDiaPagamentoGarantia, simBol, simRef,
+      dia, adjLojas, adjMulti, previsaoComGarantia, ehDiaPagamentoGarantia, simBol, simRef, simMp, simMpDia,
       effPrev, effReal, effPed, effOutras, effBol, effCheq, effLoj, effCart, effMulti,
       effSaidas, effEntradas, effSaldoDia, saldoAcum: acumLocal,
     };
@@ -2091,7 +2120,7 @@ export default function FluxoCaixaPage() {
   // Mesmos totais, mas sem o toggle de coluna - so pra exibir (riscado) quanto
   // uma coluna desligada valeria no Resumo do Periodo.
   const totaisBrutos = linhasDiarias.reduce((acc, l) => ({
-    previsao: acc.previsao + l.previsaoComGarantia,
+    previsao: acc.previsao + l.previsaoComGarantia + l.simMp,
     real: acc.real + (l.dia.real || 0),
     pedidos: acc.pedidos + (l.dia.pedidos || 0),
     outrasEntradas: acc.outrasEntradas + (l.dia.outrasEntradas || 0),
@@ -2611,11 +2640,12 @@ export default function FluxoCaixaPage() {
                 Base:
                 <select
                   value={simBoletoBase}
-                  disabled={simBoletoCarregando}
+                  disabled={simBoletoCarregando || simMpCarregando}
                   onChange={(e) => {
                     const nova = e.target.value as '1' | '2' | 'media';
                     setSimBoletoBase(nova);
                     if (simBoletoRef) simularBoletoAReceber(nova);
+                    if (simMpRef) simularMpAPagar(nova);
                   }}
                   className="rounded-md border border-gray-300 bg-white px-1.5 py-1 text-xs font-medium text-black"
                 >
@@ -2649,6 +2679,31 @@ export default function FluxoCaixaPage() {
                 </button>
               )}
               {simBoletoErro && <span className="text-xs text-red-700">{simBoletoErro}</span>}
+              {simMpRef ? (
+                <>
+                  <span className="text-xs font-semibold text-orange-700" title="Matéria-prima (OP.01) dos dias futuros completada até o valor do mesmo dia da semana do ano anterior; o que já está lançado em duplicatas é mantido">
+                    Simulado: +{fmtBRL(linhasDiarias.reduce((a, l) => a + l.simMp, 0))} em matéria-prima
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSimMpRef(null)}
+                    className="text-xs font-semibold rounded-full px-2.5 py-1 border border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100 transition-colors"
+                  >
+                    Limpar simulação
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => simularMpAPagar()}
+                  disabled={simMpCarregando || !dados}
+                  title="Completa a Previsão dos dias futuros com as despesas de matéria-prima (OP.01) do mesmo dia da semana do ano anterior; se o lançado já for maior, mantém o lançado (não grava nada)"
+                  className="text-xs font-semibold rounded-full px-2.5 py-1 border border-red-400 bg-red-50 text-red-800 hover:bg-red-100 disabled:opacity-50 transition-colors"
+                >
+                  {simMpCarregando ? 'Simulando…' : 'Simular a pagar'}
+                </button>
+              )}
+              {simMpErro && <span className="text-xs text-red-700">{simMpErro}</span>}
             </div>
 
             <PainelComparacao c={cenarios} />
@@ -2705,9 +2760,11 @@ export default function FluxoCaixaPage() {
                           {isHoje && <span className="text-xs font-medium bg-sky-600 text-white rounded px-1.5 py-0.5 ml-1.5 align-middle">hoje</span>}
                         </td>
                         {celula(
-                          'previsao', l.previsaoComGarantia, '#ef4444', bgHover, '',
+                          'previsao', l.previsaoComGarantia + l.simMp, '#ef4444', bgHover, '',
                           () => setSaidaDetalhe({ dia: l.dia.dia, tipo: 'previsao' }), 'Ver o que compõe esse valor',
-                          l.ehDiaPagamentoGarantia
+                          l.simMp > 0
+                            ? { simbolo: 'sim.', dica: `Simulado (matéria-prima): ${fmtBRL(l.simMp)} = ano anterior ${fmtBRL(l.simMpDia?.base || 0)} − já lançado ${fmtBRL(l.simMpDia?.lancado || 0)}` }
+                            : l.ehDiaPagamentoGarantia
                             ? { simbolo: '⚠', dica: `Inclui ${fmtBRL(usoGarantia)} de Uso da Garantia (simulação) - não aparece no detalhe por não ser uma duplicata real.` }
                             : undefined,
                         )}

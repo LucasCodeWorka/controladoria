@@ -930,6 +930,73 @@ def obter_boleto_ano_anterior(
     }
 
 
+# ── Simulacao "a pagar": materia-prima (conta DFC OP.01) do ano anterior ──
+# Base = valor (rateio) das duplicatas de MP que VENCIAM, com a data efetiva
+# das saidas (fim de semana -> segunda), no mesmo dia da semana do ano
+# anterior (364 dias por ano). "Lancado" = o saldo em aberto das duplicatas de
+# MP desse dia (pedido de compra nao entra: ele vira duplicata). O frontend
+# completa: simulado = max(0, base - lancado) - nunca reduz o que ja existe.
+@router.get("/api/fluxo-caixa/mp-ano-anterior")
+def obter_mp_ano_anterior(
+    dt_inicio: str = Query(...),
+    dt_fim: str = Query(...),
+    empresas: Optional[str] = Query(None),
+    base: str = Query("1", description="1 = ano anterior, 2 = dois anos atras, media = media dos dois"),
+):
+    _criar_tabelas_fluxo_caixa()
+    ini = max(date.fromisoformat(dt_inicio), date.today() + timedelta(days=1))
+    fim = date.fromisoformat(dt_fim)
+    if fim < ini:
+        return {"dias": {}, "totalBase": 0.0, "totalLancado": 0.0}
+    lista = _parse_empresas(empresas)
+    anos = {"1": [1], "2": [2], "media": [1, 2]}.get(base, [1])
+    juncao = "JOIN classificacao_despesas_dfc c ON c.cd_despesaitem = d.cd_despesaitem AND c.conta_dfc = 'OP.01'"
+    pre = _PRE_FILTRO_VENCIMENTO.replace("dt_vencimento", "d.dt_vencimento")
+
+    def _consulta(valor_sql: str, extra: str, a: date, z: date) -> dict:
+        # Duas etapas (CTE): a de dentro so filtra pelo vencimento
+        # original (usa o indice); a data efetiva e calculada depois, so nas linhas
+        # que sobraram. Com tudo junto o planner escolhia um plano de ~60 s.
+        where = f"WHERE d.tp_situacao = 'N' {extra} AND {pre}"
+        params: list = [a, z]
+        if lista:
+            where += " AND d.cd_empresa = ANY(%s)"
+            params.append(lista)
+        params += [a, z]
+        rows = execute_query(
+            f"""WITH x AS (
+                    SELECT d.dt_vencimento::date AS dt_vencimento, {valor_sql} AS valor
+                    FROM vr_fcp_despduplicatai d {juncao} {where}
+                )
+                SELECT {_EXPR_DT_SAIDA_EFETIVA}::date AS dia, ROUND(SUM(valor)::numeric, 2) AS valor
+                FROM x WHERE {_EXPR_DT_SAIDA_EFETIVA} BETWEEN %s AND %s GROUP BY 1""",
+            tuple(params),
+        ) or []
+        return {r["dia"]: float(r["valor"]) for r in rows}
+
+    bases = []
+    for n in anos:
+        desloc = timedelta(days=364 * n)
+        b = _consulta("d.vl_rateio", "", ini - desloc, fim - desloc)
+        bases.append({(dia + desloc).isoformat(): v for dia, v in b.items()})
+    dias: dict = {}
+    for dia in set().union(*[set(b) for b in bases]):
+        dias[dia] = {"base": round(sum(b.get(dia, 0.0) for b in bases) / len(bases), 2), "lancado": 0.0}
+
+    lancado = _consulta(
+        "d.vl_rateio * (d.vl_duplicata - d.vl_pago - COALESCE(d.vl_desconto, 0)) / NULLIF(d.vl_duplicata, 0)",
+        "AND d.tp_estagio <> 90 AND (d.vl_duplicata - d.vl_pago - COALESCE(d.vl_desconto, 0)) > 0.005",
+        ini, fim,
+    )
+    for dia, v in lancado.items():
+        dias.setdefault(dia.isoformat(), {"base": 0.0, "lancado": 0.0})["lancado"] = v
+    return {
+        "dias": dias,
+        "totalBase": round(sum(v["base"] for v in dias.values()), 2),
+        "totalLancado": round(sum(v["lancado"] for v in dias.values()), 2),
+    }
+
+
 @router.get("/api/fluxo-caixa/boleto-detalhe")
 def obter_boleto_detalhe(
     dia: str = Query(..., description="Dia efetivo (YYYY-MM-DD), mesma data mostrada na coluna Boleto"),
