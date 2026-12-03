@@ -866,6 +866,8 @@ def _calcular_boleto_por_banco(dtInicio: str, dtFim: str, empresas: Optional[str
 # antecipado. Devolve, por dia atual, {base, descontado}; quem completa com o
 # previsto firme (net = max(0, base - descontado - previsto)) e o frontend.
 SIM_BOLETO_DIAS_CARENCIA = 30
+# Simulacao a pagar (MP): carencia de 45 dias.
+SIM_MP_DIAS_CARENCIA = 45
 
 
 @router.get("/api/fluxo-caixa/boleto-ano-anterior")
@@ -945,9 +947,8 @@ def obter_mp_ano_anterior(
     base: str = Query("1", description="1 = ano anterior, 2 = dois anos atras, media = media dos dois"),
 ):
     _criar_tabelas_fluxo_caixa()
-    # Mesma carencia do boleto (30 dias): so ~6% da MP vence em ate 30 dias da emissao,
-    # e o que vence antes disso ja esta lancado em duplicata.
-    ini = max(date.fromisoformat(dt_inicio), date.today() + timedelta(days=SIM_BOLETO_DIAS_CARENCIA + 1))
+    # Carencia de 45 dias: o que vence antes disso ja esta lancado em duplicata.
+    ini = max(date.fromisoformat(dt_inicio), date.today() + timedelta(days=SIM_MP_DIAS_CARENCIA + 1))
     fim = date.fromisoformat(dt_fim)
     if fim < ini:
         return {"dias": {}, "totalBase": 0.0, "totalLancado": 0.0}

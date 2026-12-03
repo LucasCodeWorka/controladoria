@@ -2042,8 +2042,8 @@ export default function FluxoCaixaPage() {
     const ehDiaPagamentoGarantia = usoGarantia > 0 && dtPagamentoGarantia === dia.dia;
     const previsaoComGarantia = (dia.previsao || 0) + (ehDiaPagamentoGarantia ? usoGarantia : 0);
 
-    // Simulacao a pagar (MP): so depois de hoje + 30 dias (mesma carencia do boleto); completa o lancado ate a base, nunca reduz.
-    const simMpDia = simMpRef && dia.dia > isoHoje(30) ? simMpRef[dia.dia] : undefined;
+    // Simulacao a pagar (MP): so depois de hoje + 45 dias; completa o lancado ate a base, nunca reduz.
+    const simMpDia = simMpRef && dia.dia > isoHoje(45) ? simMpRef[dia.dia] : undefined;
     const simMp = simMpDia ? Math.max(0, simMpDia.base - simMpDia.lancado) : 0;
     const effPrev = ev('previsao', previsaoComGarantia + simMp);
     const effReal = ev('real', dia.real);
@@ -2051,7 +2051,10 @@ export default function FluxoCaixaPage() {
     const effOutras = ev('outrasEntradas', dia.outrasEntradas);
     // Simulacao: so depois de hoje + 30 dias (parcela minima; antes disso o boleto ja esta emitido); completa ate o valor do ano anterior, nunca reduz.
     const simRef = simBoletoRef && dia.dia > isoHoje(30) ? simBoletoRef[dia.dia] : undefined;
-    const simBol = simRef ? Math.max(0, simRef.base - simRef.descontado - (dia.boleto || 0)) : 0;
+    // Com a coluna Multimarcas desligada, o crescimento/inflacao de Multimarcas vai para a base do boleto simulado
+    // (com ela ligada, ja e aplicado na propria coluna, entao nao aplica de novo).
+    const fatorSimBol = colsAtivas.multimarcas ? 1 : (1 + crescMulti / 100) * (1 + inflacaoMulti / 100);
+    const simBol = simRef ? Math.max(0, simRef.base * fatorSimBol - simRef.descontado - (dia.boleto || 0)) : 0;
     const effBol = ev('boleto', (dia.boleto || 0) + simBol);
     const effCheq = ev('cheque', dia.cheque);
     const effLoj = ev('lojas', adjLojas);
@@ -2668,7 +2671,7 @@ export default function FluxoCaixaPage() {
                     onClick={() => setSimBoletoRef(null)}
                     className="text-xs font-semibold rounded-full px-2.5 py-1 border border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100 transition-colors"
                   >
-                    Limpar simulação
+                    Limpar
                   </button>
                 </>
               ) : (
@@ -2703,7 +2706,7 @@ export default function FluxoCaixaPage() {
               </label>
               {simMpRef ? (
                 <>
-                  <span className="text-xs font-semibold text-orange-700" title="Matéria-prima (OP.01) dos dias após 30 dias completada até o valor do mesmo dia da semana do ano anterior; o que já está lançado em duplicatas é mantido">
+                  <span className="text-xs font-semibold text-orange-700" title="Matéria-prima (OP.01) dos dias após 45 dias completada até o valor do mesmo dia da semana do ano anterior; o que já está lançado em duplicatas é mantido">
                     Simulado: +{fmtBRL(linhasDiarias.reduce((a, l) => a + l.simMp, 0))} em matéria-prima
                   </span>
                   <button
@@ -2711,7 +2714,7 @@ export default function FluxoCaixaPage() {
                     onClick={() => setSimMpRef(null)}
                     className="text-xs font-semibold rounded-full px-2.5 py-1 border border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100 transition-colors"
                   >
-                    Limpar simulação
+                    Limpar
                   </button>
                 </>
               ) : (
@@ -2719,7 +2722,7 @@ export default function FluxoCaixaPage() {
                   type="button"
                   onClick={() => simularMpAPagar()}
                   disabled={simMpCarregando || !dados}
-                  title="Completa a Previsão dos dias a partir de 30 dias à frente com as despesas de matéria-prima (OP.01) do mesmo dia da semana do ano anterior; se o lançado já for maior, mantém o lançado (não grava nada)"
+                  title="Completa a Previsão dos dias a partir de 45 dias à frente com as despesas de matéria-prima (OP.01) do mesmo dia da semana do ano anterior; se o lançado já for maior, mantém o lançado (não grava nada)"
                   className="text-xs font-semibold rounded-full px-2.5 py-1 border border-red-400 bg-red-50 text-red-800 hover:bg-red-100 disabled:opacity-50 transition-colors"
                 >
                   {simMpCarregando ? 'Simulando…' : 'Simular a pagar'}
