@@ -1062,14 +1062,14 @@ function LinhaEquacao({ parcelas, rotuloTotal, total, tom }: { parcelas: Parcela
             title={p.ativa ? undefined : 'Coluna desligada nos filtros - não entra no cálculo'}>
             <span className={`absolute left-0 top-0 bottom-0 w-1 ${corBarra}`} />
             <p className="text-base text-black">{p.rotulo}</p>
-            <p className={`text-xl font-semibold text-black tabular-nums whitespace-nowrap ${p.ativa ? '' : 'line-through'}`}>{fmtBRL(p.valor)}</p>
+            <p className={`text-xl font-semibold text-black tabular-nums whitespace-nowrap ${p.ativa ? '' : 'line-through'}`}>{fmtBRL(p.valor, 0)}</p>
           </div>
         </React.Fragment>
       ))}
       <div className="flex items-center"><Operador simbolo="=" /></div>
       <div className={`min-w-[210px] flex-1 rounded-lg border px-4 py-3 ${estiloTotal}`}>
         <p className="text-base font-medium opacity-80">{rotuloTotal}</p>
-        <p className="text-2xl font-bold tabular-nums whitespace-nowrap">{fmtBRL(total)}</p>
+        <p className="text-2xl font-bold tabular-nums whitespace-nowrap">{fmtBRL(total, 0)}</p>
       </div>
     </div>
   );
@@ -1096,12 +1096,12 @@ function ResumoPeriodoFC({ entradas, saidas, totalEntradas, totalSaidas, saldoIn
         <div className={`rounded-xl border-2 p-4 flex flex-col md:flex-row md:items-center md:justify-between xl:flex-col xl:items-stretch xl:justify-center gap-3 ${positivo ? 'border-green-200 bg-green-50/50' : 'border-red-200 bg-red-50/50'}`}>
           <div>
             <p className="text-sm font-medium text-black">Saldo final do período</p>
-            <p className={`text-4xl font-bold whitespace-nowrap mt-0.5 ${positivo ? 'text-green-700' : 'text-red-700'}`}>{fmtBRL(saldoFinal)}</p>
+            <p className={`text-4xl font-bold whitespace-nowrap mt-0.5 ${positivo ? 'text-green-700' : 'text-red-700'}`}>{fmtBRL(saldoFinal, 0)}</p>
           </div>
           <div className="pt-3 border-t md:pt-0 md:border-t-0 md:pl-4 md:border-l xl:pl-0 xl:border-l-0 xl:pt-3 xl:border-t border-gray-200 space-y-1 text-sm tabular-nums md:min-w-[300px] xl:min-w-0">
-            <div className="flex justify-between gap-3 text-black"><span>Saldo inicial</span><span>{fmtBRL(saldoInicial)}</span></div>
-            <div className="flex justify-between gap-3 text-green-700"><span>+ Recebimentos</span><span>{fmtBRL(totalEntradas)}</span></div>
-            <div className="flex justify-between gap-3 text-red-700"><span>− Pagamentos</span><span>{fmtBRL(totalSaidas)}</span></div>
+            <div className="flex justify-between gap-3 text-black"><span>Saldo inicial</span><span>{fmtBRL(saldoInicial, 0)}</span></div>
+            <div className="flex justify-between gap-3 text-green-700"><span>+ Recebimentos</span><span>{fmtBRL(totalEntradas, 0)}</span></div>
+            <div className="flex justify-between gap-3 text-red-700"><span>− Pagamentos</span><span>{fmtBRL(totalSaidas, 0)}</span></div>
           </div>
         </div>
       </div>
