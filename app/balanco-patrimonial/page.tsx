@@ -666,7 +666,8 @@ export default function BalancoPatrimonialPage() {
   const [carregando, setCarregando] = useState(false);
   const [contaDetalhe, setContaDetalhe] = useState<ContaBalanco | null>(null);
   const [caixaInfo, setCaixaInfo] = useState<{ disponivel: number; chequeEspecial: number } | null>(null);
-  const [indicadoresDre, setIndicadoresDre] = useState<{ lucroLiquido12m: number; ebitda12m: number; inicio: string; fim: string } | null>(null);
+  const [lucroPelaDfc, setLucroPelaDfc] = useState(false);
+  const [indicadoresDre, setIndicadoresDre] = useState<{ lucroLiquido12m: number; lucroDfc12m: number | null; ebitda12m: number; inicio: string; fim: string } | null>(null);
 
   function alternarOrdenacao(campo: Campo) {
     setOrdenacao((o) => (o?.campo !== campo ? { campo, dir: 'asc' } : o.dir === 'asc' ? { campo, dir: 'desc' } : null));
@@ -811,7 +812,7 @@ export default function BalancoPatrimonialPage() {
       // Lucro e EBITDA dos ultimos 12 meses (DRE) - nao trava o balanco se falhar.
       fetch(`/api/balanco-patrimonial/indicadores-dre?mesReferencia=${mes}${forcar ? '&forcar=true' : ''}`, { cache: 'no-store' })
         .then((r) => r.json())
-        .then((d) => { if (typeof d.lucroLiquido12m === 'number') setIndicadoresDre({ lucroLiquido12m: d.lucroLiquido12m, ebitda12m: d.ebitda12m, inicio: d.inicio, fim: d.fim }); })
+        .then((d) => { if (typeof d.lucroLiquido12m === 'number') setIndicadoresDre({ lucroLiquido12m: d.lucroLiquido12m, lucroDfc12m: typeof d.lucroDfc12m === 'number' ? d.lucroDfc12m : null, ebitda12m: d.ebitda12m, inicio: d.inicio, fim: d.fim }); })
         .catch((e) => console.error('Erro ao buscar indicadores da DRE:', e));
       const response = await fetch(`/api/balanco-patrimonial/dados?${params.toString()}`, { cache: 'no-store' });
       const data = await response.json();
@@ -892,8 +893,12 @@ export default function BalancoPatrimonialPage() {
   const liqImediata = passivoCirculante > 0 ? caixa / passivoCirculante : null;
   const liqSeca = passivoCirculante > 0 ? (ativoCirculante - estoques) / passivoCirculante : null;
   const liqCorrente = passivoCirculante > 0 ? ativoCirculante / passivoCirculante : null;
-  const roe = indicadoresDre && patrimonioLiquido !== 0 ? (indicadoresDre.lucroLiquido12m / patrimonioLiquido) * 100 : null;
-  const roa = indicadoresDre && totalAtivos > 0 ? (indicadoresDre.lucroLiquido12m / totalAtivos) * 100 : null;
+  // Lucro usado em ROE/ROA: da DRE (padrao) ou o resultado (saldo) do DFC, conforme o check.
+  const usaDfc = lucroPelaDfc && indicadoresDre?.lucroDfc12m != null;
+  const lucroBase = indicadoresDre ? (usaDfc ? (indicadoresDre.lucroDfc12m as number) : indicadoresDre.lucroLiquido12m) : null;
+  const origemLucro = usaDfc ? 'DFC' : 'DRE';
+  const roe = lucroBase !== null && patrimonioLiquido !== 0 ? (lucroBase / patrimonioLiquido) * 100 : null;
+  const roa = lucroBase !== null && totalAtivos > 0 ? (lucroBase / totalAtivos) * 100 : null;
   const ebitdaValido = !!indicadoresDre && indicadoresDre.ebitda12m > 0;
   const dividaEbitda = ebitdaValido ? dividaLiquida / indicadoresDre!.ebitda12m : null;
   const alavancagemAjustada = ebitdaValido ? dividaAjustadaLiquida / indicadoresDre!.ebitda12m : null;
@@ -1068,6 +1073,10 @@ export default function BalancoPatrimonialPage() {
             <CardTotal rotulo="Patrimônio líquido" valor={totalAtivos - Math.abs(totalPassivo)} tom="patrimonio" icone={Scale} percentual={totalAtivos > 0 ? `${(((totalAtivos - Math.abs(totalPassivo)) / totalAtivos) * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% do total dos ativos` : undefined} nota="Ativo total menos o valor absoluto do passivo" />
           </div>
           <div className="flex items-center gap-2 text-xs font-bold tracking-[.08em] text-[#6e4b59]"><Target aria-hidden="true" className="h-4 w-4" />Indicadores financeiros</div>
+          <label className="flex items-center gap-2 text-sm text-gray-700 mb-2">
+            <input type="checkbox" checked={lucroPelaDfc} onChange={(e) => setLucroPelaDfc(e.target.checked)} disabled={indicadoresDre?.lucroDfc12m == null} className="w-4 h-4 accent-brand-primary" />
+            ROE e ROA pelo resultado operacional do DFC (em vez do lucro da DRE)
+          </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-7 gap-3">
             <CardIndicador
               rotulo="Liquidez imediata"
@@ -1113,10 +1122,10 @@ export default function BalancoPatrimonialPage() {
               rotulo="ROE"
               icone={TrendingUp}
               valor={roe === null ? (indicadoresDre ? '-' : 'Carregando...') : `${fmtIndice(roe)}%`}
-              meta="lucro 12 meses ÷ patrimônio líquido"
-              detalhe={indicadoresDre ? `Lucro 12m (${mesAno(indicadoresDre.inicio)} a ${mesAno(indicadoresDre.fim)}): ${formatarValor(indicadoresDre.lucroLiquido12m)}` : 'Lucro líquido da DRE consolidada'}
+              meta={`lucro ${origemLucro} 12 meses ÷ patrimônio líquido`}
+              detalhe={indicadoresDre ? `Lucro ${origemLucro} 12m (${mesAno(indicadoresDre.inicio)} a ${mesAno(indicadoresDre.fim)}): ${formatarValor(lucroBase as number)}` : 'Lucro líquido da DRE consolidada'}
               memoria={[
-                { t: `Lucro líquido 12m${indicadoresDre ? ` (${mesAno(indicadoresDre.inicio)} a ${mesAno(indicadoresDre.fim)})` : ''}`, v: indicadoresDre ? formatarValor(indicadoresDre.lucroLiquido12m) : '...' },
+                { t: `${usaDfc ? 'Resultado operacional do DFC' : 'Lucro líquido'} 12m${indicadoresDre ? ` (${mesAno(indicadoresDre.inicio)} a ${mesAno(indicadoresDre.fim)})` : ''}`, v: lucroBase !== null ? formatarValor(lucroBase) : '...' },
                 { t: 'Ativos totais', v: formatarValor(totalAtivos) },
                 { t: '(−) Passivo total', v: formatarValor(Math.abs(totalPassivo)) },
                 { t: 'Patrimônio líquido', v: formatarValor(patrimonioLiquido) },
@@ -1128,10 +1137,10 @@ export default function BalancoPatrimonialPage() {
               rotulo="ROA"
               icone={TrendingUp}
               valor={roa === null ? (indicadoresDre ? '-' : 'Carregando...') : `${fmtIndice(roa)}%`}
-              meta="lucro 12 meses ÷ total dos ativos"
-              detalhe={indicadoresDre ? `Lucro 12m (${mesAno(indicadoresDre.inicio)} a ${mesAno(indicadoresDre.fim)}): ${formatarValor(indicadoresDre.lucroLiquido12m)}` : 'Lucro líquido da DRE consolidada'}
+              meta={`lucro ${origemLucro} 12 meses ÷ total dos ativos`}
+              detalhe={indicadoresDre ? `Lucro ${origemLucro} 12m (${mesAno(indicadoresDre.inicio)} a ${mesAno(indicadoresDre.fim)}): ${formatarValor(lucroBase as number)}` : 'Lucro líquido da DRE consolidada'}
               memoria={[
-                { t: `Lucro líquido 12m${indicadoresDre ? ` (${mesAno(indicadoresDre.inicio)} a ${mesAno(indicadoresDre.fim)})` : ''}`, v: indicadoresDre ? formatarValor(indicadoresDre.lucroLiquido12m) : '...' },
+                { t: `${usaDfc ? 'Resultado operacional do DFC' : 'Lucro líquido'} 12m${indicadoresDre ? ` (${mesAno(indicadoresDre.inicio)} a ${mesAno(indicadoresDre.fim)})` : ''}`, v: lucroBase !== null ? formatarValor(lucroBase) : '...' },
                 { t: 'Ativos totais', v: formatarValor(totalAtivos) },
                 { t: 'Lucro 12m ÷ Ativos', v: roa === null ? '-' : `${fmtIndice(roa)}%`, forte: true },
               ]}

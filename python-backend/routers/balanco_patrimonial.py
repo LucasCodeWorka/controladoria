@@ -1008,7 +1008,26 @@ def get_indicadores_dre(mesReferencia: str = Query(..., description="Mes de refe
         def soma_12m(codigo):
             return sum(float(v or 0) for k, v in (valores.get(codigo) or {}).items() if re.fullmatch(r"\d{4}-\d{2}", k))
 
-        return {"inicio": ini, "fim": fim, "mesFim": f"{ano}-{mes:02d}", "lucroLiquido12m": soma_12m("14"), "ebitda12m": soma_12m("09"),
+        # Resultado OPERACIONAL do DFC (receita REC + despesas operacionais OP; sem investimentos nem
+        # financiamento), mesma janela de 12 meses. Alternativa ao lucro da DRE para ROE/ROA; se falhar, fica nulo.
+        try:
+            dados_dfc = dre_cache.obter(
+                "dfc-mensal", ini, fim, "consolidado", forcar,
+                lambda: dre_mod._calcular_valores_dfc(ini, fim, "consolidado", sem_antecipacao=False),
+            )
+            valores_dfc = dados_dfc.get("valores") or {}
+            lucro_dfc_12m = sum(
+                float(v or 0)
+                for grupo in ("REC", "OP")
+                for k, v in (valores_dfc.get(grupo) or {}).items()
+                if re.fullmatch(r"\d{4}-\d{2}", k)
+            )
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            lucro_dfc_12m = None
+
+        return {"inicio": ini, "fim": fim, "mesFim": f"{ano}-{mes:02d}", "lucroLiquido12m": soma_12m("14"), "lucroDfc12m": lucro_dfc_12m, "ebitda12m": soma_12m("09"),
                 # Usados no comparativo de mercado (margens, ROA, giro, ROIC)
                 "receitaLiquida12m": soma_12m("03"), "cmv12m": abs(soma_12m("04.02")), "depreciacao12m": abs(soma_12m("12"))}
     except HTTPException:
