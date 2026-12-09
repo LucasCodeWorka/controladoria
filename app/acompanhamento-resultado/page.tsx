@@ -306,23 +306,20 @@ export default function AcompanhamentoResultadoPage() {
   const anoAtual = ANOS[ANOS.length - 1];
   const incluiAberto = periodo === 'completo' && (dados[anoAtual]?.mesesFechados ?? 12) < 12;
 
-  const secao = (titulo: string, subtitulo: string, icone: React.ReactNode, cards: LinhaCard[], chave: 'dre' | 'dfc', rotulo: string) => (
-    <section className="space-y-3">
-      <div className="flex items-center gap-2">
-        <span className="text-[#8e5e68]">{icone}</span>
-        <div>
-          <h2 className="text-lg font-bold text-[#1d1d1d]">{titulo}</h2>
-          <p className="text-sm text-[#4b5563]">{subtitulo}</p>
-        </div>
+  const cabecalho = (titulo: string, subtitulo: string, icone: React.ReactNode) => (
+    <div className="flex items-center gap-2">
+      <span className="text-[#8e5e68]">{icone}</span>
+      <div>
+        <h2 className="text-lg font-bold text-[#1d1d1d]">{titulo}</h2>
+        <p className="text-sm text-[#4b5563]">{subtitulo}</p>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
-        {cards.map((c) => (
-          <CardAno key={c.ano} c={c} rotulo={rotulo} carregando={!dados[c.ano] && !erros[c.ano]} erro={!!erros[c.ano]} aberto={incluiAberto && c.ano === anoAtual} />
-        ))}
-      </div>
+    </div>
+  );
+  const detalhe = (cards: LinhaCard[], chave: 'dre' | 'dfc') => (
+    <>
       <ComparativoAnos cards={cards} dados={dados} chave={chave} ate={ate} />
       <GraficoAcumulado dados={dados} chave={chave} ate={ate} />
-    </section>
+    </>
   );
 
   return (
@@ -330,7 +327,7 @@ export default function AcompanhamentoResultadoPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#1d1d1d]">Acompanhamento de Resultado</h1>
-          <p className="text-sm text-[#4b5563]">Lucro acumulado no ano, comparando {ANOS[0]} a {anoAtual}: DRE em cima, DFC embaixo.</p>
+          <p className="text-sm text-[#4b5563]">Lucro acumulado no ano, comparando {ANOS[0]} a {anoAtual}: DRE e DFC lado a lado em cada ano.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-md border border-gray-300 overflow-hidden text-sm" role="group" aria-label="Período">
@@ -351,8 +348,31 @@ export default function AcompanhamentoResultadoPage() {
         </div>
       </div>
 
-      {secao('DRE', 'Lucro líquido acumulado (regime de competência)', <Receipt className="w-5 h-5" />, cardsDre, 'dre', 'Lucro líquido acumulado')}
-      {secao('DFC', 'Resultado operacional acumulado (receita − despesas operacionais, regime de caixa; sem investimentos e financiamento)', <Wallet className="w-5 h-5" />, cardsDfc, 'dfc', 'Resultado operacional acumulado')}
+      {/* DRE e DFC lado a lado por ano: o card da DRE fica logo acima do card da DFC */}
+      <section className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-x-3 gap-y-2">
+          {ANOS.map((a, idx) => {
+            const cd = cardsDre[idx], cf = cardsDfc[idx];
+            const aberto = incluiAberto && a === anoAtual;
+            return (
+              <div key={a} className="flex flex-col gap-2 min-w-0">
+                <CardAno c={cd} rotulo="DRE · Lucro líquido acumulado" carregando={!dados[a] && !erros[a]} erro={!!erros[a]} aberto={aberto} />
+                <CardAno c={cf} rotulo="DFC · Resultado operacional acumulado" carregando={!dados[a] && !erros[a]} erro={!!erros[a]} aberto={false} />
+              </div>
+            );
+          })}
+        </div>
+        <p className="text-xs text-[#4b5563]">DRE: lucro líquido em regime de competência. DFC: receita − despesas operacionais em regime de caixa (sem investimentos e financiamento).</p>
+      </section>
+
+      <section className="space-y-3">
+        {cabecalho('DRE', 'Comparativo do lucro líquido acumulado', <Receipt className="w-5 h-5" />)}
+        {detalhe(cardsDre, 'dre')}
+      </section>
+      <section className="space-y-3">
+        {cabecalho('DFC', 'Comparativo do resultado operacional acumulado', <Wallet className="w-5 h-5" />)}
+        {detalhe(cardsDfc, 'dfc')}
+      </section>
     </div>
   );
 }
