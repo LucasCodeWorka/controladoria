@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, RefreshCw, TrendingUp, TrendingDown, Wallet, Receipt } from 'lucide-react';
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 // Acompanhamento de resultado ano a ano: lucro liquido da DRE (em cima) e
 // resultado operacional do DFC (embaixo), acumulado no ano, comparando os anos.
@@ -88,6 +88,9 @@ function CardAno({ c, carregando, erro, rotulo, aberto }: { c: LinhaCard; carreg
       ) : (
         <>
           <p className={`text-3xl font-bold tabular-nums leading-tight ${positivo ? 'text-[#15803d]' : 'text-[#b91c1c]'}`} title={fmtBRL0(c.resultado)}>{fmtMi(c.resultado)}</p>
+          <p className="text-sm font-semibold text-[#1d1d1d] tabular-nums">
+            {c.margem === null ? '-' : fmtPct(c.margem)} <span className="font-normal text-[#4b5563]">de lucro sobre a receita</span>
+          </p>
           {c.variacaoPct !== null && c.variacaoAbs !== null ? (
             <p className={`flex items-center gap-1 text-sm font-semibold tabular-nums ${c.variacaoAbs >= 0 ? 'text-[#15803d]' : 'text-[#b91c1c]'}`}>
               {c.variacaoAbs >= 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
@@ -98,7 +101,6 @@ function CardAno({ c, carregando, erro, rotulo, aberto }: { c: LinhaCard; carreg
           )}
           <dl className="mt-1 pt-2 border-t border-gray-200 space-y-1 text-sm">
             <div className="flex justify-between gap-2"><dt className="text-[#4b5563]">Receita</dt><dd className="tabular-nums font-medium text-[#1d1d1d]" title={fmtBRL0(c.receita)}>{fmtMi(c.receita)}</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-[#4b5563]">Margem</dt><dd className="tabular-nums font-medium text-[#1d1d1d]">{c.margem === null ? '-' : fmtPct(c.margem)}</dd></div>
             <div className="flex justify-between gap-2"><dt className="text-[#4b5563]">Melhor mês</dt><dd className="tabular-nums font-medium text-[#1d1d1d]">{c.melhor ? `${NOMES_MES[c.melhor.mes]} · ${fmtMi(c.melhor.valor)}` : '-'}</dd></div>
             <div className="flex justify-between gap-2"><dt className="text-[#4b5563]">Pior mês</dt><dd className="tabular-nums font-medium text-[#1d1d1d]">{c.pior ? `${NOMES_MES[c.pior.mes]} · ${fmtMi(c.pior.valor)}` : '-'}</dd></div>
           </dl>
@@ -139,6 +141,115 @@ function GraficoAcumulado({ dados, chave, ate }: { dados: Record<number, DadosAn
             ))}
           </LineChart>
         </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}
+
+
+const corDelta = (v: number) => (v > 0 ? 'text-[#15803d]' : v < 0 ? 'text-[#b91c1c]' : 'text-[#4b5563]');
+const sinalMi = (v: number) => `${v > 0 ? '+' : v < 0 ? '-' : ''}${fmtMi(Math.abs(v))}`;
+
+function ComparativoAnos({ cards, dados, chave, ate }: { cards: LinhaCard[]; dados: Record<number, DadosAno>; chave: 'dre' | 'dfc'; ate: (d: DadosAno) => number }) {
+  const ok = cards.filter((c) => !Number.isNaN(c.resultado));
+  const barras = ok.map((c) => ({ ano: String(c.ano), valor: c.resultado, cor: COR_ANO[c.ano] }));
+  const nMeses = Math.max(0, ...ANOS.map((a) => (dados[a] ? ate(dados[a]) : 0)));
+  const mensal = (ano: number, i: number): number | null => {
+    const d = dados[ano];
+    if (!d || i >= ate(d)) return null;
+    return (chave === 'dre' ? d.dre.lucroLiquido : d.dfc.resultadoOperacional)[i];
+  };
+  const ult = ANOS[ANOS.length - 1];
+  const th = 'px-3 py-2 text-right text-xs font-bold uppercase tracking-wide text-[#4b5563] bg-gray-50 border-b border-gray-200';
+  const td = 'px-3 py-1.5 text-right text-[13px] font-medium tabular-nums';
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-[minmax(280px,1fr)_minmax(0,2fr)] gap-3">
+      <div className="bg-white border border-gray-200 rounded-lg p-4">
+        <p className="text-sm font-semibold text-[#1d1d1d] mb-2">Resultado acumulado por ano</p>
+        <div style={{ width: '100%', height: 260 }}>
+          <ResponsiveContainer>
+            <BarChart data={barras} margin={{ top: 22, right: 8, left: 8, bottom: 0 }}>
+              <CartesianGrid stroke="#e5e7eb" strokeDasharray="3 3" vertical={false} />
+              <XAxis dataKey="ano" tick={{ fill: '#4b5563', fontSize: 12 }} />
+              <YAxis hide />
+              <Tooltip formatter={(v) => fmtBRL0(Number(v))} />
+              <Bar dataKey="valor" radius={[4, 4, 0, 0]}>
+                {barras.map((b) => <Cell key={b.ano} fill={b.cor} />)}
+                <LabelList dataKey="valor" position="top" formatter={(v) => fmtMi(Number(v))} style={{ fill: '#1d1d1d', fontSize: 12, fontWeight: 600 }} />
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+      <div className="bg-white border border-gray-200 rounded-lg overflow-x-auto">
+        <p className="text-sm font-semibold text-[#1d1d1d] px-4 pt-3 pb-2">Mês a mês — {ult} contra {ult - 1}</p>
+        <table className="w-full min-w-[640px] border-collapse">
+          <thead>
+            <tr>
+              <th className={`${th} text-left`}>Mês</th>
+              {ANOS.map((a) => <th key={a} className={th}>{a}</th>)}
+              <th className={th}>{ult} − {ult - 1}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: nMeses }, (_, i) => {
+              const a = mensal(ult, i), b = mensal(ult - 1, i);
+              const delta = a !== null && b !== null ? a - b : null;
+              return (
+                <tr key={i} className="border-b border-gray-100 hover:bg-[#f5ecef]">
+                  <td className="px-3 py-1.5 text-left text-[13px] font-semibold text-[#1d1d1d]">{NOMES_MES[i]}</td>
+                  {ANOS.map((ano) => {
+                    const v = mensal(ano, i);
+                    return <td key={ano} className={`${td} ${v === null ? 'text-[#4b5563]' : v < 0 ? 'text-[#b91c1c]' : 'text-[#1d1d1d]'}`}>{v === null ? '-' : fmtBRL0(v)}</td>;
+                  })}
+                  <td className={`${td} ${delta === null ? 'text-[#4b5563]' : corDelta(delta)}`}>{delta === null ? '-' : `${delta > 0 ? '+' : ''}${fmtBRL0(delta)}`}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr className="bg-gray-50 border-t-2 border-gray-300 font-bold">
+              <td className="px-3 py-2 text-left text-[13px] text-[#1d1d1d]">Acumulado</td>
+              {ANOS.map((ano) => {
+                const c = cards.find((x) => x.ano === ano);
+                return <td key={ano} className={`${td} font-bold ${c && c.resultado < 0 ? 'text-[#b91c1c]' : 'text-[#1d1d1d]'}`}>{c && !Number.isNaN(c.resultado) ? fmtBRL0(c.resultado) : '-'}</td>;
+              })}
+              {(() => {
+                const a = cards.find((x) => x.ano === ult), b = cards.find((x) => x.ano === ult - 1);
+                const d = a && b && !Number.isNaN(a.resultado) && !Number.isNaN(b.resultado) ? a.resultado - b.resultado : null;
+                return <td className={`${td} font-bold ${d === null ? 'text-[#4b5563]' : corDelta(d)}`}>{d === null ? '-' : `${d > 0 ? '+' : ''}${fmtBRL0(d)}`}</td>;
+              })()}
+            </tr>
+            <tr className="bg-gray-50">
+              <td className="px-3 py-1.5 text-left text-[13px] text-[#4b5563]">Receita acumulada</td>
+              {ANOS.map((ano) => {
+                const c = cards.find((x) => x.ano === ano);
+                return <td key={ano} className={`${td} text-[#1d1d1d]`}>{c && !Number.isNaN(c.receita) ? fmtBRL0(c.receita) : '-'}</td>;
+              })}
+              <td />
+            </tr>
+            <tr className="bg-gray-50">
+              <td className="px-3 py-1.5 text-left text-[13px] font-bold text-[#1d1d1d]">% de lucro acumulado</td>
+              {ANOS.map((ano) => {
+                const c = cards.find((x) => x.ano === ano);
+                return <td key={ano} className={`${td} font-bold ${c && c.margem !== null && c.margem < 0 ? 'text-[#b91c1c]' : 'text-[#1d1d1d]'}`}>{c && c.margem !== null ? fmtPct(c.margem) : '-'}</td>;
+              })}
+              {(() => {
+                const a = cards.find((x) => x.ano === ult), b = cards.find((x) => x.ano === ult - 1);
+                const d = a?.margem != null && b?.margem != null ? a.margem - b.margem : null;
+                return <td className={`${td} font-bold ${d === null ? 'text-[#4b5563]' : corDelta(d)}`} title={`${ult} menos ${ult - 1}, em pontos percentuais`}>{d === null ? '-' : `${d > 0 ? '+' : ''}${d.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} p.p.`}</td>;
+              })()}
+            </tr>
+            <tr className="bg-gray-50">
+              <td className="px-3 py-1.5 text-left text-[13px] text-[#4b5563]">Variação vs ano anterior</td>
+              {ANOS.map((ano) => {
+                const c = cards.find((x) => x.ano === ano);
+                return <td key={ano} className={`${td} ${c && c.variacaoAbs !== null ? corDelta(c.variacaoAbs) : 'text-[#4b5563]'}`}>{c && c.variacaoAbs !== null ? sinalMi(c.variacaoAbs) : '-'}</td>;
+              })}
+              <td />
+            </tr>
+          </tfoot>
+        </table>
       </div>
     </div>
   );
@@ -209,6 +320,7 @@ export default function AcompanhamentoResultadoPage() {
           <CardAno key={c.ano} c={c} rotulo={rotulo} carregando={!dados[c.ano] && !erros[c.ano]} erro={!!erros[c.ano]} aberto={incluiAberto && c.ano === anoAtual} />
         ))}
       </div>
+      <ComparativoAnos cards={cards} dados={dados} chave={chave} ate={ate} />
       <GraficoAcumulado dados={dados} chave={chave} ate={ate} />
     </section>
   );
