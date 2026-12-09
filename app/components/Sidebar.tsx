@@ -26,6 +26,7 @@ import {
   Landmark,
   Banknote,
   TrendingUp,
+  LineChart,
   Minus,
   Plus,
 } from 'lucide-react';
@@ -125,6 +126,11 @@ export default function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
       name: 'DFC',
       href: '/dfc',
       icon: Wallet,
+    },
+    {
+      name: 'Acompanhamento Resultado',
+      href: '/acompanhamento-resultado',
+      icon: LineChart,
     },
     {
       name: 'DRE x DFC',

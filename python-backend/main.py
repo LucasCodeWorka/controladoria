@@ -6,7 +6,7 @@ import dre_cache
 import cache_telas
 from database import close_all_connections
 
-from routers import health, indicadores, dre, classificacao, analise_executiva, cmv_detalhado, giro, estoque_tempo, foto, analisador_dre, balanco_patrimonial, fluxo_caixa, fluxo_cenarios, dre_projetada, quebra_pedidos, endividamento, giro_enviadas_70, balanco_lojas
+from routers import health, indicadores, dre, classificacao, analise_executiva, cmv_detalhado, giro, estoque_tempo, foto, analisador_dre, balanco_patrimonial, fluxo_caixa, fluxo_cenarios, dre_projetada, quebra_pedidos, endividamento, giro_enviadas_70, balanco_lojas, acompanhamento_resultado
 from routers.giro import loop_recalculo_automatico_giro
 
 app = FastAPI(
@@ -53,6 +53,7 @@ app.include_router(estoque_tempo.router)
 app.include_router(foto.router)
 app.include_router(analisador_dre.router)
 app.include_router(balanco_patrimonial.router)
+app.include_router(acompanhamento_resultado.router)
 app.include_router(fluxo_caixa.router)
 app.include_router(fluxo_cenarios.router)
 app.include_router(dre_projetada.router)
