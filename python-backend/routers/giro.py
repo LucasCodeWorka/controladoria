@@ -1480,6 +1480,7 @@ def matriz_produtos_giro(
     mesesFLMinimo: Optional[int] = Query(None, description="So retorna referencias com Meses FL maior que esse valor (referencias sem Meses FL ficam de fora) - filtra a base INTEIRA antes de paginar"),
     manterDescontoAlto: bool = Query(False, description="Varejo: referencias nao mistas, apos 12 meses como FL, com desconto atual >= 50% mantem o desconto que ja tem"),
     manterDescontoAltoAtacado: bool = Query(False, description="Atacado: referencias nao mistas, apos 12 meses como FL, com desconto atual >= 50% mantem o desconto que ja tem"),
+    simularMesesFL13: bool = Query(False, description="Simulacao: referencias com Meses FL de 9 a 12 entram na regra como se tivessem 13 meses"),
 ):
     """
     Giro por REFERENCIA (nao por SKU/cor/tamanho individual) e empresa, numa
@@ -1502,6 +1503,7 @@ def matriz_produtos_giro(
     try:
         _MANTER_DESCONTO_ALTO_VAREJO.set(manterDescontoAlto)
         _MANTER_DESCONTO_ALTO_ATACADO.set(manterDescontoAltoAtacado)
+        _SIMULAR_MESES_FL_13.set(simularMesesFL13)
         mes_ref = mesReferencia or _mes_atual()
         cd_empresas = _parse_empresas_giro(empresas)
         placeholders = ",".join(["%s"] * len(cd_empresas))
@@ -1737,6 +1739,7 @@ def matriz_produtos_giro_por_cor(
     canaisDesconto: Optional[str] = Query(None, description="Canais dos flags de oportunidade: atacado, varejo ou atacado,varejo (default: os dois)"),
     manterDescontoAlto: bool = Query(False, description="Varejo: referencias nao mistas, apos 12 meses como FL, com desconto atual >= 50% mantem o desconto que ja tem"),
     manterDescontoAltoAtacado: bool = Query(False, description="Atacado: referencias nao mistas, apos 12 meses como FL, com desconto atual >= 50% mantem o desconto que ja tem"),
+    simularMesesFL13: bool = Query(False, description="Simulacao: referencias com Meses FL de 9 a 12 entram na regra como se tivessem 13 meses"),
 ):
     """
     Abre UMA referencia por cor - mesma estrutura da matriz principal
@@ -1754,6 +1757,7 @@ def matriz_produtos_giro_por_cor(
     try:
         _MANTER_DESCONTO_ALTO_VAREJO.set(manterDescontoAlto)
         _MANTER_DESCONTO_ALTO_ATACADO.set(manterDescontoAltoAtacado)
+        _SIMULAR_MESES_FL_13.set(simularMesesFL13)
         mes_ref = mesReferencia or _mes_atual()
         cd_empresas = _parse_empresas_giro(empresas)
         status_filtro = [s.strip() for s in status.split(",") if s.strip()] if status else None
@@ -2107,6 +2111,8 @@ def _identificar_regra_campanha(
     giro_total: Optional[float], meses_oportunidade: Optional[int], tem_promo_ativa: bool,
     familia: Optional[str] = None, tem_cor_sem_meses_fl: bool = False, linha: Optional[str] = None,
 ) -> int:
+    if _SIMULAR_MESES_FL_13.get() and meses_oportunidade is not None and 9 <= meses_oportunidade <= 12:
+        meses_oportunidade = 13
     # Regra de referencia MISTA, valida pra TODAS as familias/linhas (pedido
     # explicito do usuario): vale quando a referencia e
     # MISTA (tem_cor_sem_meses_fl=True, ou seja, tem pelo menos uma cor
@@ -2176,6 +2182,8 @@ import contextvars
 _MANTER_DESCONTO_ALTO_VAREJO: contextvars.ContextVar = contextvars.ContextVar("manter_desconto_alto_varejo", default=False)
 _MANTER_DESCONTO_ALTO_ATACADO: contextvars.ContextVar = contextvars.ContextVar("manter_desconto_alto_atacado", default=False)
 _REGRAS_APOS_12_MESES = (4, 5, 11)
+# Checkbox "Meses FL 9 a 12 = 13": simulacao que antecipa a regra de 12 meses. Setada no inicio de cada endpoint da tela.
+_SIMULAR_MESES_FL_13: contextvars.ContextVar = contextvars.ContextVar("simular_meses_fl_13", default=False)
 
 
 def _percentual_campanha_varejo(regra, preco_cadastro, promo_canal, fallback=None, desconto_referencia=None) -> float:
@@ -2592,6 +2600,7 @@ def totais_desconto_giro(
     mesesFLMinimo: Optional[int] = Query(None, description="Mesmo filtro 'Meses FL maior que' da tabela"),
     manterDescontoAlto: bool = Query(False, description="Varejo: referencias nao mistas, apos 12 meses como FL, com desconto atual >= 50% mantem o desconto que ja tem"),
     manterDescontoAltoAtacado: bool = Query(False, description="Atacado: referencias nao mistas, apos 12 meses como FL, com desconto atual >= 50% mantem o desconto que ja tem"),
+    simularMesesFL13: bool = Query(False, description="Simulacao: referencias com Meses FL de 9 a 12 entram na regra como se tivessem 13 meses"),
     detalheLoja: Optional[int] = Query(None, description="Com detalheFaixa: devolve tambem as referencias/cores que formam a quantidade dessa loja nessa faixa (tabela por loja)"),
     detalheFaixa: Optional[int] = Query(None, description="Faixa de campanha (0 = sem promocao, 10, 20 ... 100) do detalhe pedido"),
 ):
@@ -2607,6 +2616,7 @@ def totais_desconto_giro(
     try:
         _MANTER_DESCONTO_ALTO_VAREJO.set(manterDescontoAlto)
         _MANTER_DESCONTO_ALTO_ATACADO.set(manterDescontoAltoAtacado)
+        _SIMULAR_MESES_FL_13.set(simularMesesFL13)
         mes_ref = mesReferencia or _mes_atual()
         cd_empresas = _parse_empresas_giro(empresas)
         status_filtro = [s.strip() for s in status.split(",") if s.strip()] if status else None

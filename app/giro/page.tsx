@@ -425,6 +425,10 @@ const PERCENTUAL_POR_REGRA: Record<number, number> = {
   [REGRA_MINIMO_50_APOS_12M]: 50,
 };
 
+// Simulacao "Meses FL 9 a 12 = 13": setada a cada render pelo componente (checkbox nos filtros).
+// Antecipa a regra de 12 meses (4/5/11) pra quem esta perto de cruzar. A coluna Meses FL continua mostrando o valor real.
+let simularMesesFL13Ativo = false;
+
 function identificarRegraCampanha(
   giroTotal: number | null,
   mesesOportunidade: number | null | undefined,
@@ -433,6 +437,9 @@ function identificarRegraCampanha(
   temCorSemMesesFL?: boolean,
   linha?: string | null
 ): number {
+  if (simularMesesFL13Ativo && mesesOportunidade !== null && mesesOportunidade !== undefined && mesesOportunidade >= 9 && mesesOportunidade <= 12) {
+    mesesOportunidade = 13;
+  }
   // Regra exclusiva das familias KISS ME / KISS ME PLUS e das linhas
   // Confort/Free/Ideal/Basic Up/Basicos, e so quando a referencia e MISTA
   // (temCorSemMesesFL=true, tem pelo menos uma cor ainda em linha
@@ -1054,6 +1061,9 @@ export default function GiroPage() {
   } | null>(null);
   const [manterDescontoAltoAtacado, setManterDescontoAltoAtacado] = useState(false);
   const manterDescontoAltoAtacadoRef = useRef(false);
+  const [simularMesesFL13, setSimularMesesFL13] = useState(false);
+  const simularMesesFL13Ref = useRef(false);
+  simularMesesFL13Ativo = simularMesesFL13;
   // Filtro "Mistas" / "Não mistas" ('' = todas, 'mistas' ou 'naoMistas') - o ref
   // espelha o estado pra buscarMatriz ler o valor novo no mesmo clique.
   const [tipoReferencia, setTipoReferencia] = useState('');
@@ -1257,6 +1267,7 @@ export default function GiroPage() {
       aplicarFiltrosCategoriaParams(params);
       if (manterDescontoAltoRef.current) params.set('manterDescontoAlto', 'true');
       if (manterDescontoAltoAtacadoRef.current) params.set('manterDescontoAltoAtacado', 'true');
+      if (simularMesesFL13Ref.current) params.set('simularMesesFL13', 'true');
       const response = await fetch(`/api/giro/matriz-produtos?${params.toString()}`, { cache: 'no-store' });
       const data = await response.json();
       if (!response.ok || data.error) {
@@ -1318,6 +1329,7 @@ export default function GiroPage() {
       aplicarFiltrosCategoriaParams(params);
       if (manterDescontoAltoRef.current) params.set('manterDescontoAlto', 'true');
       if (manterDescontoAltoAtacadoRef.current) params.set('manterDescontoAltoAtacado', 'true');
+      if (simularMesesFL13Ref.current) params.set('simularMesesFL13', 'true');
       paramsTotaisRef.current = params.toString();
       const response = await fetch(`/api/giro/totais-desconto?${params.toString()}`, { cache: 'no-store' });
       const data = await response.json();
@@ -1517,6 +1529,7 @@ export default function GiroPage() {
       }
       if (manterDescontoAltoRef.current) params.set('manterDescontoAlto', 'true');
       if (manterDescontoAltoAtacadoRef.current) params.set('manterDescontoAltoAtacado', 'true');
+      if (simularMesesFL13Ref.current) params.set('simularMesesFL13', 'true');
       const response = await fetch(`/api/giro/matriz-produtos/cores?${params.toString()}`, { cache: 'no-store' });
       const data = await response.json();
       if (response.ok && !data.error) {
@@ -1663,6 +1676,7 @@ export default function GiroPage() {
         aplicarFiltrosCategoriaParams(params);
         if (manterDescontoAltoRef.current) params.set('manterDescontoAlto', 'true');
         if (manterDescontoAltoAtacadoRef.current) params.set('manterDescontoAltoAtacado', 'true');
+        if (simularMesesFL13Ref.current) params.set('simularMesesFL13', 'true');
         const resp = await fetch(`/api/giro/matriz-produtos?${params.toString()}`, { cache: 'no-store' });
         const data = await resp.json();
         if (!resp.ok || data.error) throw new Error(data.detail || data.error || 'Erro ao buscar a matriz');
@@ -1691,6 +1705,7 @@ export default function GiroPage() {
           }
           if (manterDescontoAltoRef.current) params.set('manterDescontoAlto', 'true');
           if (manterDescontoAltoAtacadoRef.current) params.set('manterDescontoAltoAtacado', 'true');
+          if (simularMesesFL13Ref.current) params.set('simularMesesFL13', 'true');
           const resp = await fetch(`/api/giro/matriz-produtos/cores?${params.toString()}`, { cache: 'no-store' });
           const data = await resp.json();
           if (!resp.ok || data.error) throw new Error(data.detail || data.error || `Erro ao buscar as cores de ${ref.referencia}`);
@@ -2985,6 +3000,21 @@ export default function GiroPage() {
                   }}
                 />
                 Manter desconto ≥ 50% (atacado, não mistas, FL &gt; 12 meses)
+              </label>
+              <label className={`flex items-center gap-1.5 text-sm cursor-pointer ml-2 ${simularMesesFL13 ? 'text-amber-800 font-semibold' : 'text-black'}`} title="Simulação: referências com Meses FL de 9 a 12 entram na regra como se tivessem 13 meses (regras de mais de 12 meses). A coluna Meses FL continua mostrando o valor real.">
+                <input
+                  type="checkbox"
+                  checked={simularMesesFL13}
+                  disabled={matrizCarregando}
+                  onChange={(e) => {
+                    simularMesesFL13Ref.current = e.target.checked;
+                    simularMesesFL13Ativo = e.target.checked;
+                    setSimularMesesFL13(e.target.checked);
+                    setCoresPorReferencia({});
+                    buscarMatriz(mesReferencia, empresasParaMatriz(), 1, matrizOrdenarPor, matrizOrdem, matrizGiroMinimo, Array.from(statusSelecionados).join(','), filtroDimensaoMatriz, canaisOportunidade);
+                  }}
+                />
+                Simular Meses FL de 9 a 12 como 13{simularMesesFL13 ? ' (simulação ligada)' : ''}
               </label>
               <span className="text-sm text-black ml-2">Referências:</span>
               {([['mistas', 'Mistas'], ['naoMistas', 'Não mistas']] as const).map(([valor, rotulo]) => (
