@@ -1530,6 +1530,7 @@ export default function GiroPage() {
       if (manterDescontoAltoRef.current) params.set('manterDescontoAlto', 'true');
       if (manterDescontoAltoAtacadoRef.current) params.set('manterDescontoAltoAtacado', 'true');
       if (simularMesesFL13Ref.current) params.set('simularMesesFL13', 'true');
+      if (colecoesSelecionadas.size > 0) params.set('colecao', Array.from(colecoesSelecionadas).join(','));
       const response = await fetch(`/api/giro/matriz-produtos/cores?${params.toString()}`, { cache: 'no-store' });
       const data = await response.json();
       if (response.ok && !data.error) {
@@ -1706,6 +1707,7 @@ export default function GiroPage() {
           if (manterDescontoAltoRef.current) params.set('manterDescontoAlto', 'true');
           if (manterDescontoAltoAtacadoRef.current) params.set('manterDescontoAltoAtacado', 'true');
           if (simularMesesFL13Ref.current) params.set('simularMesesFL13', 'true');
+          if (colecoesSelecionadas.size > 0) params.set('colecao', Array.from(colecoesSelecionadas).join(','));
           const resp = await fetch(`/api/giro/matriz-produtos/cores?${params.toString()}`, { cache: 'no-store' });
           const data = await resp.json();
           if (!resp.ok || data.error) throw new Error(data.detail || data.error || `Erro ao buscar as cores de ${ref.referencia}`);

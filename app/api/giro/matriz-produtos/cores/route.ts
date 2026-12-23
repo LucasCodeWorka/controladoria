@@ -18,6 +18,7 @@ export async function GET(request: NextRequest) {
     const manterDescontoAlto = searchParams.get('manterDescontoAlto');
     const manterDescontoAltoAtacado = searchParams.get('manterDescontoAltoAtacado');
     const simularMesesFL13 = searchParams.get('simularMesesFL13');
+    const colecao = searchParams.get('colecao');
     const params = new URLSearchParams();
     if (referencia) params.set('referencia', referencia);
     if (mesReferencia) params.set('mesReferencia', mesReferencia);
@@ -30,6 +31,7 @@ export async function GET(request: NextRequest) {
     if (manterDescontoAlto) params.set('manterDescontoAlto', manterDescontoAlto);
     if (manterDescontoAltoAtacado) params.set('manterDescontoAltoAtacado', manterDescontoAltoAtacado);
     if (simularMesesFL13) params.set('simularMesesFL13', simularMesesFL13);
+    if (colecao) params.set('colecao', colecao);
 
     const response = await fetch(`${PYTHON_API_URL}/api/giro/matriz-produtos/cores?${params.toString()}`, {
       method: 'GET',

@@ -531,7 +531,7 @@ def _nome_base_referencia(produto: Optional[str], ds_cor: Optional[str], ds_tama
 
 
 def _obter_matriz_agregada(mes_referencia: str, cd_empresas: list, status_filtro: Optional[list] = None) -> list:
-    chave = (mes_referencia, tuple(sorted(cd_empresas)), tuple(sorted(status_filtro)) if status_filtro else ())
+    chave = (mes_referencia, tuple(sorted(cd_empresas)), tuple(sorted(status_filtro)) if status_filtro else (), tuple(sorted(_COLECAO_SKU.get())))
     if chave in _cache_matriz_referencia:
         return _cache_matriz_referencia[chave]
     with _trava_da_chave(("matriz", chave)):
@@ -865,6 +865,7 @@ def _obter_primeira_oportunidade_por_cor(
           )"""
         params_ativo = (mes_referencia, *cd_empresas)
 
+    clausula_colecao, params_colecao = _clausula_colecao_hist()
     clausula_cor_fl, params_cor_fl = _clausula_cor_inteira_fl(mes_referencia, cd_empresas)
     rows = execute_query(f"""
         SELECT COALESCE(ds_cor, 'SEM COR') AS cor, MAX((
@@ -875,9 +876,9 @@ def _obter_primeira_oportunidade_por_cor(
         FROM hist_dproduto
         WHERE referencia = %s
           AND atual = true
-          {clausula_status}{clausula_ativo}{clausula_cor_fl}
+          {clausula_status}{clausula_colecao}{clausula_ativo}{clausula_cor_fl}
         GROUP BY COALESCE(ds_cor, 'SEM COR')
-    """, (referencia, *params_status, *params_ativo, *params_cor_fl)) or []
+    """, (referencia, *params_status, *params_colecao, *params_ativo, *params_cor_fl)) or []
     return {r["cor"]: r["dt_primeira"] for r in rows}
 
 
@@ -1055,6 +1056,7 @@ def _obter_primeira_oportunidade(
           )"""
         params_ativo = (mes_referencia, *cd_empresas)
 
+    clausula_colecao, params_colecao = _clausula_colecao_hist()
     clausula_cor_fl, params_cor_fl = _clausula_cor_inteira_fl(mes_referencia, cd_empresas)
     placeholders = ",".join(["%s"] * len(referencias))
     rows = execute_query(f"""
@@ -1066,9 +1068,9 @@ def _obter_primeira_oportunidade(
         FROM hist_dproduto
         WHERE referencia IN ({placeholders})
           AND atual = true
-          {clausula_status}{clausula_ativo}{clausula_cor_fl}
+          {clausula_status}{clausula_colecao}{clausula_ativo}{clausula_cor_fl}
         GROUP BY referencia
-    """, (*referencias, *params_status, *params_ativo, *params_cor_fl)) or []
+    """, (*referencias, *params_status, *params_colecao, *params_ativo, *params_cor_fl)) or []
     return {r["referencia"]: r["dt_primeira"] for r in rows}
 
 
@@ -1107,6 +1109,7 @@ def _obter_primeira_oportunidade_por_referencia_e_cor(
           )"""
         params_ativo = (mes_referencia, *cd_empresas)
 
+    clausula_colecao, params_colecao = _clausula_colecao_hist()
     clausula_cor_fl, params_cor_fl = _clausula_cor_inteira_fl(mes_referencia, cd_empresas)
     placeholders = ",".join(["%s"] * len(referencias))
     rows = execute_query(f"""
@@ -1118,9 +1121,9 @@ def _obter_primeira_oportunidade_por_referencia_e_cor(
         FROM hist_dproduto
         WHERE referencia IN ({placeholders})
           AND atual = true
-          {clausula_status}{clausula_ativo}{clausula_cor_fl}
+          {clausula_status}{clausula_colecao}{clausula_ativo}{clausula_cor_fl}
         GROUP BY referencia, COALESCE(ds_cor, 'SEM COR')
-    """, (*referencias, *params_status, *params_ativo, *params_cor_fl)) or []
+    """, (*referencias, *params_status, *params_colecao, *params_ativo, *params_cor_fl)) or []
     return {(r["referencia"], r["cor"]): r["dt_primeira"] for r in rows}
 
 
@@ -1150,9 +1153,23 @@ def _status_produto_disponiveis() -> list:
 def _clausula_status(status_filtro: Optional[list]) -> tuple:
     """(sql, params) pro filtro opcional de status - string vazia se nao
     tiver filtro (nenhum custo extra)."""
-    if not status_filtro:
+    clausula, params = "", ()
+    if status_filtro:
+        clausula += " AND p.status = ANY(%s)"
+        params += (status_filtro,)
+    colecoes = _COLECAO_SKU.get()
+    if colecoes:
+        clausula += " AND p.colecao = ANY(%s)"
+        params += (list(colecoes),)
+    return clausula, params
+
+
+def _clausula_colecao_hist() -> tuple:
+    """Mesmo filtro de colecao, pras consultas em hist_dproduto (Meses FL): so SKUs da colecao contam."""
+    colecoes = _COLECAO_SKU.get()
+    if not colecoes:
         return "", ()
-    return " AND p.status = ANY(%s)", (status_filtro,)
+    return (" AND hist_dproduto.cd_produto IN (SELECT cd_produto FROM giro_prd_referencia WHERE colecao = ANY(%s))", (list(colecoes),))
 
 
 def _aplicar_filtros_categoria(
@@ -1518,6 +1535,7 @@ def matriz_produtos_giro(
         empresas_colunas = [{"cdEmpresa": e, "nome": _nome_empresa_cmv(e)} for e in cd_empresas]
 
         status_filtro = [s.strip() for s in status.split(",") if s.strip()] if status else None
+        _COLECAO_SKU.set(tuple(v.strip() for v in colecao.split(',') if v.strip()) if colecao else ())
         dados_completos = _obter_matriz_agregada(mes_ref, cd_empresas, status_filtro)
 
         DIMENSOES_FILTRAVEIS = {"grupo", "linha", "familia", "colecao", "status"}
@@ -1533,7 +1551,7 @@ def matriz_produtos_giro(
         grupo_filtro = [v.strip() for v in grupo.split(",") if v.strip()] if grupo else None
         colecao_filtro = [v.strip() for v in colecao.split(",") if v.strip()] if colecao else None
         dados_completos = _aplicar_filtros_categoria(
-            dados_completos, linha_filtro, familia_filtro, grupo_filtro, colecao_filtro, referenciaBusca
+            dados_completos, linha_filtro, familia_filtro, grupo_filtro, None, referenciaBusca
         )
         dados_completos = _filtrar_tipo_referencia(dados_completos, tipoReferencia, mes_ref, cd_empresas)
 
@@ -1740,6 +1758,7 @@ def matriz_produtos_giro_por_cor(
     manterDescontoAlto: bool = Query(False, description="Varejo: referencias nao mistas, apos 12 meses como FL, com desconto atual >= 50% mantem o desconto que ja tem"),
     manterDescontoAltoAtacado: bool = Query(False, description="Atacado: referencias nao mistas, apos 12 meses como FL, com desconto atual >= 50% mantem o desconto que ja tem"),
     simularMesesFL13: bool = Query(False, description="Simulacao: referencias com Meses FL de 9 a 12 entram na regra como se tivessem 13 meses"),
+    colecao: Optional[str] = Query(None, description="Mesmo filtro de colecao da tabela (nivel de SKU, como o status)"),
 ):
     """
     Abre UMA referencia por cor - mesma estrutura da matriz principal
@@ -1758,6 +1777,7 @@ def matriz_produtos_giro_por_cor(
         _MANTER_DESCONTO_ALTO_VAREJO.set(manterDescontoAlto)
         _MANTER_DESCONTO_ALTO_ATACADO.set(manterDescontoAltoAtacado)
         _SIMULAR_MESES_FL_13.set(simularMesesFL13)
+        _COLECAO_SKU.set(tuple(v.strip() for v in colecao.split(",") if v.strip()) if colecao else ())
         mes_ref = mesReferencia or _mes_atual()
         cd_empresas = _parse_empresas_giro(empresas)
         status_filtro = [s.strip() for s in status.split(",") if s.strip()] if status else None
@@ -2184,6 +2204,9 @@ _MANTER_DESCONTO_ALTO_ATACADO: contextvars.ContextVar = contextvars.ContextVar("
 _REGRAS_APOS_12_MESES = (4, 5, 11)
 # Checkbox "Meses FL 9 a 12 = 13": simulacao que antecipa a regra de 12 meses. Setada no inicio de cada endpoint da tela.
 _SIMULAR_MESES_FL_13: contextvars.ContextVar = contextvars.ContextVar("simular_meses_fl_13", default=False)
+# Filtro de colecao da tela: age como o de status, em nivel de SKU (so os SKUs da colecao entram na conta
+# de estoque, giro, Meses FL, cores e precos). Setada no inicio de cada endpoint que recebe "colecao".
+_COLECAO_SKU: contextvars.ContextVar = contextvars.ContextVar("colecao_sku", default=())
 
 
 def _percentual_campanha_varejo(regra, preco_cadastro, promo_canal, fallback=None, desconto_referencia=None) -> float:
@@ -2620,6 +2643,7 @@ def totais_desconto_giro(
         mes_ref = mesReferencia or _mes_atual()
         cd_empresas = _parse_empresas_giro(empresas)
         status_filtro = [s.strip() for s in status.split(",") if s.strip()] if status else None
+        _COLECAO_SKU.set(tuple(v.strip() for v in colecao.split(',') if v.strip()) if colecao else ())
         dados_completos = _obter_matriz_agregada(mes_ref, cd_empresas, status_filtro)
 
         DIMENSOES_FILTRAVEIS = {"grupo", "linha", "familia", "colecao", "status"}
@@ -2635,7 +2659,7 @@ def totais_desconto_giro(
         grupo_filtro = [v.strip() for v in grupo.split(",") if v.strip()] if grupo else None
         colecao_filtro = [v.strip() for v in colecao.split(",") if v.strip()] if colecao else None
         dados_completos = _aplicar_filtros_categoria(
-            dados_completos, linha_filtro, familia_filtro, grupo_filtro, colecao_filtro, referenciaBusca
+            dados_completos, linha_filtro, familia_filtro, grupo_filtro, None, referenciaBusca
         )
         dados_completos = _filtrar_tipo_referencia(dados_completos, tipoReferencia, mes_ref, cd_empresas)
 
